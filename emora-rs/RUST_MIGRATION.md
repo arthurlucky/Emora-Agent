@@ -331,11 +331,56 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
   fallback wajar di platform lain). Stub tersisa: tidak ada;
   Node masih dibutuhkan untuk WhatsApp sidecar dan plugin JS
   trusted sampai keputusan packaging Fase 9.
-- [ ] **Fase 9 — Packaging.** GitHub Actions build matrix
-  (Linux/macOS/Windows + aarch64 untuk Termux), installer baru,
-  Node.js dihapus dari repo.
+- [x] **Fase 9 — Packaging.** Release profile workspace
+  (opt-level 3, LTO fat, codegen-units 1, strip symbols; panic
+  tetap unwind agar panic satu tokio task tidak membunuh proses),
+  binary release terverifikasi build di Linux x86_64 VM ini
+  (14 MB, `EMORA v1.2.0`, smoke status/gateway temp root).
+  GitHub Actions: `rust-ci.yml` (fmt + clippy -D warnings + test
+  Linux, build check macOS/Windows) dan `rust-release.yml`
+  (tag `v*` → matrix Linux x86_64/aarch64, macOS arm64/x86_64,
+  Windows x86_64, Termux aarch64-linux-android via NDK; arsip
+  tar.gz/zip berisi binary bernama `emora` + `.sha256`, GitHub
+  Release hanya pada tag; workflow_dispatch = artifact saja).
+  Installer `emora-rs/install.sh` (Linux/macOS/Termux, deteksi
+  arch, verifikasi SHA256, pasang `~/.local/bin/emora` atau
+  `$PREFIX/bin`, `EMORA_DRY_RUN=1` teruji) + `install.ps1`
+  Windows. Dokumentasi `emora-rs/README.md` + penunjuk di README
+  root. `.gitignore`: `emora-rs/target/`, artefak arsip/checksum,
+  dan pengecualian `.github/workflows/*.yml` (sebelumnya seluruh
+  `.github/` ter-ignore sehingga workflow tidak akan ter-commit).
+  **Node.js TIDAK dihapus dari repo di fase ini** — keputusan
+  sadar menyimpang dari plan awal: WhatsApp Baileys sidecar dan
+  plugin JS trusted masih butuh Node + `node_modules`, frontend
+  WebUI disajikan dari `webui/`, dan belum ada verifikasi live
+  (provider/channel/browser sungguhan) sehingga pohon JS adalah
+  fallback. Yang masih dibutuhkan runtime Rust: `webui/`
+  (frontend), `package.json` + `node_modules` (sidecar), shim
+  ter-embed di crate gateway/extensions; sisanya (`bin/`, `cli/`,
+  `core/`, `gateway/`, `provider/`, `tools/`, `tui/`, `library/`,
+  `mcp/`, `setup.js`, `install.sh` lama) murni legacy dan aman
+  dihapus setelah uji live + keputusan user. Belum terverifikasi:
+  workflow di GitHub (baru jalan setelah push), asset rilis
+  sungguhan (belum ada tag/release), binary platform lain
+  termasuk Termux di perangkat, installer unduh nyata.
+  Rekomendasi langkah berikut: push branch `rust-conversion`,
+  buka PR ke main, jalankan CI, uji live (satu provider + satu
+  channel + WebUI browser), lalu tag `v1.2.0` untuk rilis binary
+  pertama; penghapusan JS setelah itu.
 
-## Cara menjalankan (Fase 8)
+## Ringkasan akhir konversi (Fase 0–9)
+
+Sepuluh fase selesai di branch `rust-conversion`: fondasi/config,
+logika murni core, 10 tool inti, 10 provider LLM, chat engine +
+session/memory/subagent/swarm, CLI + TUI ratatui, skill/plugin/
+MCP/library/records, gateway 5 channel + cron, Web UI axum, dan
+packaging. 9 crate, 295 test offline lulus, clippy bersih, tanpa
+stub tersisa. Format data kompatibel dua arah dengan versi Node.
+Yang belum terbukti adalah pemakaian live: provider LLM asli,
+channel gateway asli (termasuk pairing WhatsApp), frontend WebUI
+di browser, dan binary platform selain Linux x86_64.
+
+## Cara menjalankan (Fase 9)
 
 ```bash
 cd emora-rs

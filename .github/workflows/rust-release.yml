@@ -1,0 +1,118 @@
+name: Rust Release
+
+# Rilis binary EMORA (Rust). Tag vX.Y.Z membuat GitHub Release berisi
+# arsip per platform + checksum SHA256. workflow_dispatch hanya
+# menghasilkan artifact (tanpa release) untuk uji matrix.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset: emora-linux-x86_64
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            asset: emora-linux-aarch64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            asset: emora-macos-arm64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            asset: emora-macos-x86_64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: emora-windows-x86_64
+          # Termux (Android aarch64). Binary hasil cross-compile ini
+          # dijalankan di Termux; belum terverifikasi di perangkat.
+          - os: ubuntu-latest
+            target: aarch64-linux-android
+            asset: emora-termux-aarch64
+    defaults:
+      run:
+        working-directory: emora-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: emora-rs
+          key: ${{ matrix.target }}
+      - name: Install cross linker (Linux aarch64)
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+      - name: Setup Android NDK (Termux)
+        if: matrix.target == 'aarch64-linux-android'
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27
+      - name: Configure Android linker
+        if: matrix.target == 'aarch64-linux-android'
+        shell: bash
+        run: |
+          NDK_BIN="${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$NDK_BIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "CC_aarch64_linux_android=$NDK_BIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$NDK_BIN/llvm-ar" >> "$GITHUB_ENV"
+      - name: Build release
+        run: cargo build --release -p emora-cli --target ${{ matrix.target }}
+      - name: Package (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/emora-rs" dist/emora
+          cp install.sh dist/ 2>/dev/null || true
+          tar -czf "dist/${{ matrix.asset }}.tar.gz" -C dist emora
+          (cd dist && shasum -a 256 "${{ matrix.asset }}.tar.gz" > "${{ matrix.asset }}.tar.gz.sha256" 2>/dev/null || sha256sum "${{ matrix.asset }}.tar.gz" > "${{ matrix.asset }}.tar.gz.sha256")
+          rm dist/emora
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/emora-rs.exe" dist/emora.exe
+          Compress-Archive -Path dist/emora.exe -DestinationPath "dist/${{ matrix.asset }}.zip"
+          $hash = (Get-FileHash "dist/${{ matrix.asset }}.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  ${{ matrix.asset }}.zip" | Out-File -Encoding ascii "dist/${{ matrix.asset }}.zip.sha256"
+          Remove-Item dist/emora.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: emora-rs/dist/*
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

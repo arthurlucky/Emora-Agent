@@ -17,3 +17,11 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 chrono-tz = "0.10"
 ignore = "0.4"
 globset = "0.4"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+# panic tetap unwind (default): panic di satu tokio task (channel gateway,
+# subagent, request webui) tidak boleh membunuh seluruh proses.
