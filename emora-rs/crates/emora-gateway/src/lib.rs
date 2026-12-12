@@ -49,7 +49,7 @@ pub use bots::{bot_mesh_action, Bot, BotGroup, BotRegistry};
 pub use config::{GatewayConfig, PlatformConfig};
 pub use cron::{handle_cron_command, normalize_schedule, CronJob, CronStore};
 pub use handler::{ApprovalGate, ChatHandler};
-pub use hub::{EngineFactory, EnvGet, GatewayDeps, Hub};
+pub use hub::{BgTaskEvent, EngineFactory, EnvGet, GatewayDeps, Hub};
 pub use manager::Manager;
 pub use session::{SessionMap, TurnStateManager};
 pub use tools::register_gateway_tools;

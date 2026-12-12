@@ -1,6 +1,6 @@
 # EMORA → Rust: Rencana Konversi
 
-Status: **Fase 0–7 selesai** (fondasi + logika murni + tools inti + provider + chat engine + CLI/TUI + plugin/skill/MCP + gateway). Branch: `rust-conversion`.
+Status: **Fase 0–8 selesai** (fondasi + logika murni + tools inti + provider + chat engine + CLI/TUI + plugin/skill/MCP + gateway + Web UI). Branch: `rust-conversion`.
 Strategi: **incremental (strangler)** — Rust hidup berdampingan dengan Node.js di
 `emora-rs/`, modul diport satu per satu dengan test paritas, Node.js baru
 dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
@@ -270,12 +270,72 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
   test fase ini sengaja offline dengan token palsu. Stub tersisa:
   `--web`/webui (Fase 8); Node masih dibutuhkan untuk WhatsApp
   sidecar dan plugin JS trusted sampai keputusan packaging Fase 9.
-- [ ] **Fase 8 — Web UI.** Server axum + SSE, frontend React lama.
+- [x] **Fase 8 — Web UI.** Crate baru `emora-webui` (axum 0.8 +
+  tower-http CORS + SSE manual `data: {json}`): port penuh
+  `webui/server.js` (1031 baris Express) dengan kontrak endpoint/
+  bentuk JSON persis JS supaya frontend lama jalan tanpa build
+  (`webui/dist` bila ada, selain itu source `index.html`+`src/**`).
+  Semua endpoint: health, sessions/memory CRUD + history, chat +
+  chat/stream SSE (command core/cmd.js via handle_core_command
+  Fase 7, event skill/tool/thinking, token palsu 8 char/12ms,
+  done/error), gateways (Manager start/stop + simpan config), cron
+  CRUD (scheduler manager ikut jalan), config AGENT.md/SOUL.md,
+  skills list/get/toggle, library scan/file, projects
+  list/get/create (POST tidak ada di server.js tapi dipanggil
+  frontend; bentuk file mengikuti tool project_manager), metrics
+  /proc, terminal exec (allowlist token pertama + rate limit
+  20/menit/IP + shell 30s), provider GET (live scan+fallback) +
+  POST switch (tulis config.yml, rebuild deps+env via callback
+  CLI), upload/analyze-file multipart 100MB + serve /uploads,
+  swarm container list/create/start/stop/delete/config/chat
+  (start spawn binary Rust `gateway run`, chat engine per-request
+  env override container), bg-tasks stub, /stream-pm SSE
+  (connected+heartbeat 5s+event bg_task dari broadcast hub
+  gateway). CLI: `emora --web`/`emora webui [--port][--host]`
+  (WEBUI_HOST/WEBUI_PORT default 0.0.0.0:3000 parseInt||3000, port
+  auto-increment EADDRINUSE, graceful Ctrl+C/SIGTERM, tanpa trust
+  gate, app-lock tetap jalan, server tetap start walau provider
+  belum valid — chat error sampai provider diatur), stub Fase 8
+  dihapus (STUBS kosong), help/setup webui nyata. Total 295 test
+  Rust lulus (34 baru: 29 integrasi webui offline mock LLM +
+  4 unit util + 1 parse port CLI), `cargo fmt --all`, clippy
+  `--all-targets` 0 warning. Smoke binary temp root port 18099:
+  `GET /` 200 index source, `/api/health` JSON benar,
+  `/src/main.js` tersaji, POST /api/chat/stream membalas SSE
+  thinking→error (provider live tidak terjangkau dari VM),
+  `/server.js` mengembalikan index (tidak tersaji), SIGTERM
+  berhenti bersih. Divergensi keamanan/paritas yang dicatat:
+  secret gateway & swarm di-GET ter-redact (`redact_key`) dan
+  nilai ter-redact tidak menimpa secret asli saat POST simpan
+  (JS membocorkan plaintext); static source terbatas index +
+  src/** + favicon (JS menyajikan seluruh webui/ termasuk
+  server.js/package.json/memory); GET /api/* tak dikenal 404 JSON
+  (JS HTML 200); sanitasi nama skill/project/container + guard
+  path component-wise/canonicalize (symlink keluar ditolak);
+  provider switch menulis config.yml bukan .env mentah; swarm
+  chat tanpa mutasi env global; token chunk SSE per char Unicode
+  (JS UTF-16); `tool_result.result` kosong (ChatEvent Rust hanya
+  durasi); /help dibalas teks bantuan (JS jatuh ke ask); auth
+  opsional `WEBUI_TOKEN` (Bearer/`?token=` untuk /api/**,
+  /stream-pm, /uploads) default mati karena frontend lama tidak
+  mengirim token — **risiko parity JS**: bind 0.0.0.0 tanpa token
+  membuka chat autonomous + terminal console (allowlist hanya
+  token pertama, shell penuh) ke jaringan; CLI mencetak
+  peringatan saat bind non-loopback tanpa token. Manager
+  gateway/cron memegang deps awal: setelah provider switch,
+  channel/cron yang sudah jalan memakai engine lama sampai
+  restart. Belum terverifikasi: frontend di browser sungguhan
+  (11 halaman), provider LLM live lewat WebUI, swarm container
+  live (start/chat provider sungguhan), upload mendekati 100MB,
+  dan perilaku di Windows/macOS (metrics /proc khusus Linux,
+  fallback wajar di platform lain). Stub tersisa: tidak ada;
+  Node masih dibutuhkan untuk WhatsApp sidecar dan plugin JS
+  trusted sampai keputusan packaging Fase 9.
 - [ ] **Fase 9 — Packaging.** GitHub Actions build matrix
   (Linux/macOS/Windows + aarch64 untuk Termux), installer baru,
   Node.js dihapus dari repo.
 
-## Cara menjalankan (Fase 7)
+## Cara menjalankan (Fase 8)
 
 ```bash
 cd emora-rs
@@ -286,4 +346,5 @@ cargo run -p emora-cli -- repl --root ..
 cargo run -p emora-cli -- --root ..   # TUI (butuh TTY)
 cargo run -p emora-cli -- gateway status --root ..
 cargo run -p emora-cli -- bot list --root ..
+cargo run -p emora-cli -- webui --root .. --port 3000   # Web UI http://0.0.0.0:3000
 ```

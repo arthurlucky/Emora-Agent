@@ -4,7 +4,7 @@ use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use emora_cli::args::{is_no_trust_command, parse_args, stub_message, Command};
+use emora_cli::args::{is_no_trust_command, parse_args, Command};
 use emora_cli::help::help_text;
 use emora_cli::model_cmd::cmd_model;
 use emora_cli::repl::{run_oneshot, run_repl};
@@ -13,7 +13,7 @@ use emora_cli::runtime::{
 };
 use emora_cli::select::{confirm, error_line};
 use emora_cli::setup::run_setup_menu;
-use emora_cli::{commands, ext_commands, gateway_commands};
+use emora_cli::{commands, ext_commands, gateway_commands, web_commands};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -155,10 +155,7 @@ async fn main() -> ExitCode {
         Command::Gateway(args) => gateway_commands::cmd_gateway(&ctx, &args).await,
         Command::Bot(args) => gateway_commands::cmd_bot(&ctx, &args).await,
         Command::Send(args) => gateway_commands::cmd_send(&ctx, &args).await,
-        Command::Stub(stub) => {
-            eprintln!("{}", stub_message(stub));
-            ExitCode::FAILURE
-        }
+        Command::Web(args) => web_commands::cmd_web(&ctx, &args).await,
         Command::Unknown(cmd) => {
             eprintln!("  ✗ Subcommand tidak dikenal: \"{cmd}\"");
             eprintln!("  Jalankan emora --help untuk melihat semua perintah yang tersedia.");

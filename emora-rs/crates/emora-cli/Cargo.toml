@@ -18,6 +18,7 @@ emora-engine = { path = "../emora-engine" }
 emora-extensions = { path = "../emora-extensions" }
 emora-tui = { path = "../emora-tui" }
 emora-gateway = { path = "../emora-gateway" }
+emora-webui = { path = "../emora-webui" }
 serde_json = { workspace = true }
 chrono = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }

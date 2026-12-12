@@ -12,38 +12,6 @@
 
 use std::path::PathBuf;
 
-/// Perintah yang backend-nya belum diport: stub jujur per fase.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stub {
-    pub command: &'static str,
-    pub phase: u8,
-    pub what: &'static str,
-}
-
-pub const STUBS: &[Stub] = &[
-    Stub {
-        command: "--web",
-        phase: 8,
-        what: "Web UI (server axum + dashboard browser)",
-    },
-    Stub {
-        command: "webui",
-        phase: 8,
-        what: "Web UI (server axum + dashboard browser)",
-    },
-];
-
-pub fn stub_for(command: &str) -> Option<&'static Stub> {
-    STUBS.iter().find(|s| s.command == command)
-}
-
-pub fn stub_message(stub: &Stub) -> String {
-    format!(
-        "  ✗ 'emora {}' ({}) belum diport ke Rust (Fase {}), pakai versi Node.js: node bin/emora.js {}",
-        stub.command, stub.what, stub.phase, stub.command
-    )
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Version,
@@ -76,7 +44,7 @@ pub enum Command {
     Gateway(Vec<String>),
     Bot(Vec<String>),
     Send(Vec<String>),
-    Stub(&'static Stub),
+    Web(Vec<String>),
     Unknown(String),
 }
 
@@ -177,10 +145,8 @@ pub fn parse_args(argv: &[String], env_repl: bool) -> Result<ParsedArgs, String>
         Some("gateway") => Command::Gateway(rest),
         Some("bot") => Command::Bot(rest),
         Some("send") => Command::Send(rest),
-        Some(other) => match stub_for(other) {
-            Some(stub) => Command::Stub(stub),
-            None => Command::Unknown(other.to_string()),
-        },
+        Some("--web") | Some("webui") => Command::Web(rest),
+        Some(other) => Command::Unknown(other.to_string()),
     };
     Ok(ParsedArgs { root, command })
 }
@@ -200,6 +166,8 @@ pub fn is_no_trust_command(argv: &[String]) -> bool {
         "--sessions",
         "obsidian",
         "doctor",
+        "webui",
+        "--web",
     ];
     match argv.first().map(String::as_str) {
         Some(cmd) => NO_TRUST.contains(&cmd),
@@ -244,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn stubs_have_phases() {
+    fn gateway_bot_send_web_dispatch() {
         let p = |a: &[&str]| parse_args(&argv(a), false).unwrap().command;
         assert_eq!(p(&["gateway", "run"]), Command::Gateway(vec!["run".into()]));
         assert_eq!(p(&["bot", "list"]), Command::Bot(vec!["list".into()]));
@@ -252,10 +220,11 @@ mod tests {
             p(&["send", "--to=telegram", "halo"]),
             Command::Send(vec!["--to=telegram".into(), "halo".into()])
         );
-        match p(&["--web"]) {
-            Command::Stub(s) => assert_eq!(s.phase, 8),
-            other => panic!("{other:?}"),
-        }
+        assert_eq!(
+            p(&["--web", "--port", "8080"]),
+            Command::Web(vec!["--port".into(), "8080".into()])
+        );
+        assert_eq!(p(&["webui"]), Command::Web(vec![]));
         assert_eq!(p(&["kl", "list"]), Command::Kl(vec!["list".into()]));
         assert_eq!(
             p(&["skills", "inspect", "x"]),
@@ -265,9 +234,8 @@ mod tests {
             p(&["install:skill", "@u/n", "--yes"]),
             Command::InstallSkill(vec!["@u/n".into(), "--yes".into()])
         );
-        let msg = stub_message(stub_for("webui").unwrap());
-        assert!(msg.contains("belum diport ke Rust (Fase 8)"));
-        assert!(msg.contains("pakai versi Node.js"));
+        assert!(is_no_trust_command(&argv(&["webui"])));
+        assert!(is_no_trust_command(&argv(&["--web"])));
     }
 
     #[test]

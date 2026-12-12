@@ -1,6 +1,5 @@
 //! Port `printHelp()` bin/emora.js (tanpa warna chalk — output polos
-//! supaya aman di-pipe; struktur + teks sama). Perintah stub ditandai
-//! fase port-nya supaya jujur soal status Rust.
+//! supaya aman di-pipe; struktur + teks sama).
 
 pub fn help_text(version: &str) -> String {
     let groups: &[(&str, &[(&str, &str)])] = &[
@@ -111,7 +110,7 @@ pub fn help_text(version: &str) -> String {
                 ("emora records", "Vault kepribadian terenkripsi"),
                 (
                     "emora --web",
-                    "Jalankan CLI + dashboard browser (WebUI) [Fase 8]",
+                    "Jalankan dashboard browser (WebUI, --port/--host)",
                 ),
                 ("emora doctor", "Mendiagnosa dan memulihkan masalah sistem"),
                 ("emora migrate", "Migrasi konfigurasi lawas (deprecated)"),
@@ -166,7 +165,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn help_lists_groups_and_stub_phases() {
+    fn help_lists_groups_and_webui() {
         let h = help_text("1.2.0");
         assert!(h.contains("EMORA CLI"));
         assert!(h.contains("Version 1.2.0"));
@@ -174,7 +173,8 @@ mod tests {
             assert!(h.contains(g), "{g}");
         }
         assert!(h.contains("emora run"));
-        assert!(h.contains("Fase 8"));
+        assert!(h.contains("emora --web"));
+        assert!(!h.contains("[Fase 8]"));
         assert!(h.contains("--root"));
     }
 }

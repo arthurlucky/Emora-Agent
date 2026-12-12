@@ -395,6 +395,25 @@ fn setup_context_files(ctx: &AppContext) {
     section_footer();
 }
 
+fn setup_webui(ctx: &AppContext) {
+    section_header("WEB UI", "Panel kontrol browser (server axum, Fase 8)");
+    let env = ctx.env_snapshot(&[]);
+    let host = env.get("WEBUI_HOST").unwrap_or("0.0.0.0");
+    let port = env.get("WEBUI_PORT").unwrap_or("3000");
+    println!("  Jalankan:        emora --web   (atau: emora webui --port {port} --host {host})");
+    println!("  Alamat:          http://{host}:{port}");
+    println!(
+        "  Auth token:      {}",
+        if env.get("WEBUI_TOKEN").is_some() {
+            "aktif (WEBUI_TOKEN terisi; /api wajib Bearer/?token=)"
+        } else {
+            "nonaktif (parity JS) — set WEBUI_TOKEN di config.yml untuk mengaktifkan"
+        }
+    );
+    println!("  ⚠ Bind non-loopback tanpa token membuka chat + terminal ke jaringan.");
+    section_footer();
+}
+
 fn review_config(ctx: &AppContext) {
     section_header("REVIEW KONFIGURASI", "Ringkasan konfigurasi aktif");
     let env = ctx.env_snapshot(&[]);
@@ -501,7 +520,7 @@ pub async fn run_setup_menu(ctx: &AppContext) -> ExitCode {
             "plugins" => {
                 let _ = crate::ext_commands::cmd_plugin(ctx, &["list".to_string()]);
             }
-            "webui" => stub_section("WEB UI", 8, "panel kontrol browser"),
+            "webui" => setup_webui(ctx),
             "records" => {
                 let _ = crate::ext_commands::cmd_records(ctx, &["setup".to_string()]);
             }

@@ -36,7 +36,15 @@ impl GatewayDeps {
     }
 }
 
-#[derive(Default)]
+/// Event background task (eventBus `execute_bg_task` JS) — di-relay
+/// WebUI `/stream-pm` sebagai event `bg_task`.
+#[derive(Debug, Clone)]
+pub struct BgTaskEvent {
+    pub job_id: String,
+    pub session_id: String,
+    pub prompt: String,
+}
+
 pub struct Hub {
     pub contexts: SessionContexts,
     session_maps: Mutex<HashMap<String, Arc<SessionMap>>>,
@@ -44,6 +52,21 @@ pub struct Hub {
     file_senders: Mutex<HashMap<String, FileSender>>,
     group_handlers: Mutex<HashMap<String, GroupHandler>>,
     bg_running: Mutex<HashSet<String>>,
+    bg_events: tokio::sync::broadcast::Sender<BgTaskEvent>,
+}
+
+impl Default for Hub {
+    fn default() -> Self {
+        Hub {
+            contexts: SessionContexts::default(),
+            session_maps: Mutex::new(HashMap::new()),
+            text_senders: Mutex::new(HashMap::new()),
+            file_senders: Mutex::new(HashMap::new()),
+            group_handlers: Mutex::new(HashMap::new()),
+            bg_running: Mutex::new(HashSet::new()),
+            bg_events: tokio::sync::broadcast::channel(64).0,
+        }
+    }
 }
 
 impl Hub {
@@ -180,6 +203,11 @@ impl Hub {
             .is_ok()
     }
 
+    /// Langganan event background task (relay `/stream-pm` WebUI).
+    pub fn subscribe_bg(&self) -> tokio::sync::broadcast::Receiver<BgTaskEvent> {
+        self.bg_events.subscribe()
+    }
+
     /// Background task scheduler tool: ask di sesi turunan, hasil dikirim
     /// ke chat pemilik sesi (kecuali SILENT_ABORT). Dedup per job_id.
     pub fn execute_bg_task(
@@ -195,6 +223,13 @@ impl Hub {
                 return;
             }
         }
+        // eventBus.emit('execute_bg_task') JS: listener relay (/stream-pm)
+        // menerima event yang sama dengan yang dieksekusi di sini.
+        let _ = self.bg_events.send(BgTaskEvent {
+            job_id: job_id.to_string(),
+            session_id: session_id.to_string(),
+            prompt: prompt.to_string(),
+        });
         let hub = self.clone();
         let deps = deps.clone();
         let job_id = job_id.to_string();

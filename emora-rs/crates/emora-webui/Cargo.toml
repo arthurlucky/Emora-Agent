@@ -1,0 +1,27 @@
+[package]
+name = "emora-webui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "EMORA Web UI server (Rust port Fase 8): axum + SSE, kontrak webui/server.js"
+
+[dependencies]
+emora-core = { path = "../emora-core" }
+emora-tools = { path = "../emora-tools" }
+emora-provider = { path = "../emora-provider" }
+emora-engine = { path = "../emora-engine" }
+emora-extensions = { path = "../emora-extensions" }
+emora-gateway = { path = "../emora-gateway" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+axum = { version = "0.8", features = ["multipart"] }
+tower-http = { version = "0.6", features = ["cors"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "net", "process", "signal"] }
+futures-util = "0.3"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "stream"] }
+futures-util = "0.3"

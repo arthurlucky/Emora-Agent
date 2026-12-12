@@ -62,17 +62,15 @@ fn dispatch_fase6_commands() {
         p(&["community", "--setkey=k"]),
         Command::Community(argv(&["--setkey=k"]))
     );
-    // Fase 7: gateway/bot/send sudah perintah nyata; stub tersisa webui Fase 8.
+    // Fase 7/8: gateway/bot/send dan --web/webui sudah perintah nyata.
     assert_eq!(p(&["gateway"]), Command::Gateway(vec![]));
     assert_eq!(p(&["bot", "list"]), Command::Bot(argv(&["list"])));
     assert_eq!(
         p(&["send", "--to=telegram", "halo"]),
         Command::Send(argv(&["--to=telegram", "halo"]))
     );
-    match p(&["--web"]) {
-        Command::Stub(s) => assert_eq!(s.phase, 8),
-        other => panic!("{other:?}"),
-    }
+    assert_eq!(p(&["--web"]), Command::Web(vec![]));
+    assert_eq!(p(&["webui"]), Command::Web(vec![]));
 }
 
 #[test]

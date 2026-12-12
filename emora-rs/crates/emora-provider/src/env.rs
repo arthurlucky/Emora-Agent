@@ -63,6 +63,17 @@ impl Env {
     pub fn first_of(&self, names: &[&str]) -> Option<&str> {
         names.iter().find_map(|n| self.get(n))
     }
+
+    /// Salinan snapshot dengan override per-request (mis. swarm chat
+    /// container / provider switch WebUI) tanpa mutasi env global —
+    /// pengganti pola JS `process.env.X = ...` + restore.
+    pub fn with_overrides<'a>(&self, pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Env {
+        let mut vars = self.vars.clone();
+        for (k, v) in pairs {
+            vars.insert(k.to_string(), v.to_string());
+        }
+        Env { vars }
+    }
 }
 
 #[cfg(test)]

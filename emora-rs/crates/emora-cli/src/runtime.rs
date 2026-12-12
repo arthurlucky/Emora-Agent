@@ -180,7 +180,18 @@ impl AppContext {
         &self,
         hub: Arc<emora_gateway::Hub>,
     ) -> Result<Arc<emora_gateway::GatewayDeps>, String> {
-        let env = self.env_snapshot(&[]);
+        self.gateway_deps_extra(hub, &[])
+    }
+
+    /// Seperti [`Self::gateway_deps`], tapi snapshot env ditimpa
+    /// pasangan `extra` (provider switch WebUI: nilai baru menang
+    /// atas process env yang basi).
+    pub fn gateway_deps_extra(
+        &self,
+        hub: Arc<emora_gateway::Hub>,
+        extra: &[(String, String)],
+    ) -> Result<Arc<emora_gateway::GatewayDeps>, String> {
+        let env = self.env_snapshot(extra);
         let (factory, llm) = self.engine_factory(&env, hub)?;
         let env_snapshot = env.clone();
         Ok(Arc::new(emora_gateway::GatewayDeps {
