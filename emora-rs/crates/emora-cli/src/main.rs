@@ -68,6 +68,13 @@ fn trust_gate(argv: &[String], ctx: &AppContext) -> bool {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // Rust mengabaikan SIGPIPE secara default, sehingga println! panik
+    // saat stdout ditutup lebih awal (mis. `emora-rs status | head`).
+    // Kembalikan perilaku Unix standar: proses mati diam-diam oleh SIGPIPE.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let env_repl = std::env::var("EMORA_REPL").as_deref() == Ok("1");
     let parsed = match parse_args(&argv, env_repl) {

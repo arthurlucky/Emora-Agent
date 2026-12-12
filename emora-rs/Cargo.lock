@@ -382,6 +382,7 @@ dependencies = [
  "emora-provider",
  "emora-tools",
  "emora-tui",
+ "libc",
  "serde_json",
  "sha2",
  "tokio",

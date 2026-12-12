@@ -23,5 +23,8 @@ crossterm = "0.28"
 sha2 = "0.10"
 aes-gcm = "0.10"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
