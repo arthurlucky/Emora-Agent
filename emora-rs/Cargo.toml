@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/emora-core", "crates/emora-tools", "crates/emora-provider", "crates/emora-engine", "crates/emora-cli"]
+members = ["crates/emora-core", "crates/emora-tools", "crates/emora-provider", "crates/emora-engine", "crates/emora-cli", "crates/emora-tui"]
 
 [workspace.package]
 version = "1.2.0"

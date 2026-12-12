@@ -1,216 +1,146 @@
-//! `emora-rs` — Rust port of the EMORA CLI, built incrementally.
-//!
-//! Implemented so far (phase 1):
-//! - `emora-rs --version`
-//! - `emora-rs status [--root DIR]`  (subset of `cli/cmd-status.js`:
-//!   identity, provider/model, skills, sessions, knowledge library;
-//!   live Ollama/Telegram checks arrive with the provider/gateway phases)
-//! - `emora-rs config list|get KEY [--root DIR]` (secrets redacted)
-//!
-//! Everything else still runs through the Node.js entry point
-//! (`bin/emora.js`) until its phase lands. See `emora-rs/RUST_MIGRATION.md`.
+//! `emora-rs` — binary utama EMORA (Rust port), padanan `bin/emora.js`.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::IsTerminal;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use emora_core::{redact_key, Config};
+use emora_cli::args::{is_no_trust_command, parse_args, stub_message, Command};
+use emora_cli::commands;
+use emora_cli::help::help_text;
+use emora_cli::model_cmd::cmd_model;
+use emora_cli::repl::{run_oneshot, run_repl};
+use emora_cli::runtime::{
+    load_trusted_workspaces, remember_trusted_workspace, trust_decision, AppContext, TrustDecision,
+};
+use emora_cli::select::{confirm, error_line};
+use emora_cli::setup::run_setup_menu;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-fn usage() {
-    println!(
-        "EMORA (Rust port) v{VERSION}\n\n\
-         Usage:\n  \
-         emora-rs status [--root DIR]        Status komponen EMORA\n  \
-         emora-rs config list [--root DIR]   Daftar config (secret diredaksi)\n  \
-         emora-rs config get KEY [--root DIR]\n  \
-         emora-rs --version\n\n\
-         --root: folder EMORA (berisi config.yml). Default: $EMORA_ROOT atau folder saat ini."
-    );
-}
-
-fn is_sensitive(key: &str) -> bool {
-    let k = key.to_ascii_uppercase();
-    ["KEY", "TOKEN", "SECRET", "PASSWORD", "SEED_HASH"]
-        .iter()
-        .any(|marker| k.contains(marker))
-}
-
-fn display_value(key: &str, value: &str) -> String {
-    if is_sensitive(key) {
-        redact_key(value)
-    } else {
-        value.to_string()
+fn resolve_root(parsed_root: Option<PathBuf>) -> PathBuf {
+    if let Some(r) = parsed_root {
+        return r;
     }
-}
-
-fn count_dirs(path: &Path) -> Option<usize> {
-    let entries = fs::read_dir(path).ok()?;
-    Some(
-        entries
-            .filter_map(Result::ok)
-            .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
-            .count(),
-    )
-}
-
-fn count_sessions(root: &Path) -> Option<usize> {
-    let entries = fs::read_dir(root.join("memory")).ok()?;
-    Some(
-        entries
-            .filter_map(Result::ok)
-            .filter(|e| {
-                let name = e.file_name().to_string_lossy().to_string();
-                name.ends_with(".json") && !name.starts_with("sessions.meta")
-            })
-            .count(),
-    )
-}
-
-fn package_version(root: &Path) -> String {
-    fs::read_to_string(root.join("package.json"))
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .and_then(|v| v["version"].as_str().map(str::to_string))
-        .unwrap_or_else(|| VERSION.to_string())
-}
-
-fn row(label: &str, value: &str) {
-    println!("  │  ●  {label:<26}{value}");
-}
-
-fn cmd_status(root: &Path) -> ExitCode {
-    let cfg = Config::load(root);
-    println!("\n  ╭─ EMORA STATUS (Rust)");
-    println!("  │");
-    println!("  │  AGENT");
-    row("Name", &cfg.get("NAME", "Emora"));
-    row("Version", &format!("v{}", package_version(root)));
-    row("Config source", cfg.source);
-    println!("  │");
-    println!("  │  MODEL PROVIDER");
-    row("Provider", &cfg.get("MODEL_PROVIDER", "—"));
-    row("Model", &cfg.get("MODEL_NAME", "—"));
-    println!("  │");
-    println!("  │  SKILLS");
-    match count_dirs(&root.join("skill")) {
-        Some(n) => row("Total skill", &n.to_string()),
-        None => row("Skill", "Folder tidak ditemukan"),
-    }
-    println!("  │");
-    println!("  │  MEMORY & SESSIONS");
-    match count_sessions(root) {
-        Some(n) => row("Session files", &format!("{n} tersimpan")),
-        None => row("Memory", "Folder belum ada"),
-    }
-    println!("  │");
-    println!("  │  KNOWLEDGE LIBRARY");
-    let catalog_path = root.join("library/.index/catalog.json");
-    if let Ok(raw) = fs::read_to_string(&catalog_path) {
-        let count = serde_json::from_str::<serde_json::Value>(&raw)
-            .ok()
-            .and_then(|v| v["count"].as_u64())
-            .unwrap_or(0);
-        row("Status", "Aktif");
-        row("Total docs", &count.to_string());
-    } else if root.join("library").is_dir() {
-        row("Status", "Folder ada, index belum dibangun");
-    } else {
-        row("Status", "Belum ada");
-    }
-    let errors = cfg.validate();
-    if !errors.is_empty() {
-        println!("  │");
-        println!("  │  CONFIG WARNINGS");
-        for e in &errors {
-            row("!", e);
+    if let Ok(r) = std::env::var("EMORA_ROOT") {
+        if !r.is_empty() {
+            return PathBuf::from(r);
         }
     }
-    println!("  │");
-    println!("  ╰─\n");
-    if errors.is_empty() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    PathBuf::from(".")
+}
+
+/// Trust-folder check bin/emora.js untuk perintah chat: cwd di luar root
+/// EMORA harus dipercaya dulu (bounded workspace), kecuali perintah
+/// no-trust. Non-TTY tidak bisa tanya: jalan tanpa bounded workspace.
+/// Mengembalikan false bila operasi dibatalkan user.
+fn trust_gate(argv: &[String], ctx: &AppContext) -> bool {
+    if is_no_trust_command(argv) {
+        return true;
+    }
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    match trust_decision(&cwd, &ctx.root, &load_trusted_workspaces()) {
+        TrustDecision::SameAsRoot => true,
+        TrustDecision::Trusted => {
+            std::env::set_var("EMORA_BOUNDED_WORKSPACE", &cwd);
+            true
+        }
+        TrustDecision::Ask => {
+            if !std::io::stdin().is_terminal() {
+                return true;
+            }
+            println!(
+                "\n          ▄████▄\n         ███  ███\n         ████████\n         ██ ▀▀ ██\n          ▀▄  ▄▀\n"
+            );
+            match confirm(&format!("Trust this folder? ({})", cwd.display()), false) {
+                Ok(true) => {
+                    std::env::set_var("EMORA_BOUNDED_WORKSPACE", &cwd);
+                    remember_trusted_workspace(&cwd);
+                    true
+                }
+                _ => {
+                    println!("  Operation cancelled. Emora requires trust to run in this folder.");
+                    false
+                }
+            }
+        }
     }
 }
 
-fn cmd_config(root: &Path, args: &[String]) -> ExitCode {
-    let cfg = Config::load(root);
-    match args.first().map(String::as_str) {
-        Some("list") => {
-            for key in cfg.keys() {
-                if let Some(value) = cfg.get_raw(&key) {
-                    println!("{key}={}", display_value(&key, &value));
-                }
-            }
+#[tokio::main]
+async fn main() -> ExitCode {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let env_repl = std::env::var("EMORA_REPL").as_deref() == Ok("1");
+    let parsed = match parse_args(&argv, env_repl) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("  ✗ {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let ctx = AppContext::new(resolve_root(parsed.root));
+
+    // App lock seedphrase (core/security.js authenticate) — JS
+    // menjalankannya sebelum routing, setelah --help/--version.
+    if !matches!(parsed.command, Command::Version | Command::Help)
+        && !emora_cli::security::authenticate(&ctx)
+    {
+        return ExitCode::FAILURE;
+    }
+
+    let needs_trust = matches!(
+        parsed.command,
+        Command::Tui | Command::Repl | Command::Run(_) | Command::Resume(_)
+    );
+    if needs_trust && !trust_gate(&argv, &ctx) {
+        return ExitCode::SUCCESS; // JS exit 0 saat dibatalkan
+    }
+
+    match parsed.command {
+        Command::Version => {
+            println!("EMORA v{VERSION}");
             ExitCode::SUCCESS
         }
-        Some("get") => match args.get(1) {
-            Some(key) => {
-                let value = cfg.get(key, "");
-                if value.is_empty() {
-                    eprintln!("{key} tidak terisi");
-                    ExitCode::FAILURE
-                } else {
-                    println!("{}", display_value(key, &value));
-                    ExitCode::SUCCESS
-                }
-            }
-            None => {
-                eprintln!("Usage: emora-rs config get KEY");
-                ExitCode::FAILURE
-            }
-        },
-        _ => {
-            eprintln!("Usage: emora-rs config list|get KEY");
-            ExitCode::FAILURE
+        Command::Help => {
+            print!("{}", help_text(VERSION));
+            ExitCode::SUCCESS
         }
-    }
-}
-
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut root: PathBuf = std::env::var("EMORA_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
-    let mut rest: Vec<String> = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == "--root" {
-            match args.get(i + 1) {
-                Some(dir) => {
-                    root = PathBuf::from(dir);
-                    i += 2;
+        Command::Tui => emora_tui::run_tui(&ctx.root, None).await,
+        Command::Repl => run_repl(&ctx, None).await,
+        Command::Resume(target) => {
+            if target.is_empty() {
+                error_line("Gunakan: emora -r <id | prefix-id | judul sesi>");
+                return ExitCode::FAILURE;
+            }
+            match commands::resolve_resume(&ctx, &target) {
+                Some(id) => {
+                    println!("  → Sesi ditemukan: {}", &id[..id.len().min(8)]);
+                    emora_tui::run_tui(&ctx.root, Some(id)).await
                 }
                 None => {
-                    eprintln!("--root butuh argumen folder");
-                    return ExitCode::FAILURE;
+                    error_line(&format!("Sesi tidak ditemukan: \"{target}\""));
+                    eprintln!("  Lihat daftar: emora -s list");
+                    ExitCode::FAILURE
                 }
             }
-        } else {
-            rest.push(args[i].clone());
-            i += 1;
         }
-    }
-
-    match rest.first().map(String::as_str) {
-        Some("--version") | Some("-V") | Some("version") => {
-            println!("emora-rs {VERSION}");
-            ExitCode::SUCCESS
+        Command::Sessions(args) => commands::cmd_sessions(&ctx, &args),
+        Command::Setup => run_setup_menu(&ctx).await,
+        Command::Model(args) => cmd_model(&ctx, &args).await,
+        Command::Run(prompt) => run_oneshot(&ctx, &prompt).await,
+        Command::Config(args) => commands::cmd_config(&ctx, &args),
+        Command::Toolset(args) => commands::cmd_toolset(&ctx, &args),
+        Command::Backends(args) => commands::cmd_backends(&ctx, &args),
+        Command::Status => commands::cmd_status(&ctx).await,
+        Command::Swarm(args) => commands::cmd_swarm(&ctx, &args).await,
+        Command::Doctor => commands::cmd_doctor(&ctx).await,
+        Command::Migrate => commands::cmd_migrate(&ctx),
+        Command::Stub(stub) => {
+            eprintln!("{}", stub_message(stub));
+            ExitCode::FAILURE
         }
-        Some("--help") | Some("-h") | Some("help") | None => {
-            usage();
-            ExitCode::SUCCESS
-        }
-        Some("status") => cmd_status(&root),
-        Some("config") => cmd_config(&root, &rest[1..]),
-        Some(other) => {
-            eprintln!(
-                "'{other}' belum diport ke Rust — masih lewat Node.js (bin/emora.js). \
-                 Lihat emora-rs/RUST_MIGRATION.md untuk urutan fasenya."
-            );
+        Command::Unknown(cmd) => {
+            eprintln!("  ✗ Subcommand tidak dikenal: \"{cmd}\"");
+            eprintln!("  Jalankan emora --help untuk melihat semua perintah yang tersedia.");
             ExitCode::FAILURE
         }
     }

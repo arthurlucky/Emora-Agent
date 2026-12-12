@@ -12,4 +12,16 @@ path = "src/main.rs"
 
 [dependencies]
 emora-core = { path = "../emora-core" }
+emora-tools = { path = "../emora-tools" }
+emora-provider = { path = "../emora-provider" }
+emora-engine = { path = "../emora-engine" }
+emora-tui = { path = "../emora-tui" }
 serde_json = { workspace = true }
+chrono = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+crossterm = "0.28"
+sha2 = "0.10"
+aes-gcm = "0.10"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }

@@ -7,6 +7,7 @@ authors.workspace = true
 description = "EMORA LLM providers (Rust port): registry, OpenAI-compatible + Anthropic clients, resilient retry/fallback"
 
 [dependencies]
+emora-core = { path = "../emora-core" }
 emora-tools = { path = "../emora-tools" }
 serde = { workspace = true }
 serde_json = { workspace = true }

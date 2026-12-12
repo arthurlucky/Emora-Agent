@@ -1,6 +1,6 @@
 # EMORA → Rust: Rencana Konversi
 
-Status: **Fase 0–4 selesai** (fondasi + logika murni + tools inti + provider + chat engine). Branch: `rust-conversion`.
+Status: **Fase 0–5 selesai** (fondasi + logika murni + tools inti + provider + chat engine + CLI/TUI). Branch: `rust-conversion`.
 Strategi: **incremental (strangler)** — Rust hidup berdampingan dengan Node.js di
 `emora-rs/`, modul diport satu per satu dengan test paritas, Node.js baru
 dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
@@ -130,8 +130,37 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
   (`failover_llms_from_env` membangunnya dari `MODEL_FAILOVER`);
   direktori memory eksplisit (JS punya dua default berbeda);
   hash dedup subagent bukan md5 (internal saja).
-- [ ] **Fase 5 — CLI + TUI.** Sub-command `cli/` satu per satu, TUI
-  ratatui, setup wizard.
+- [x] **Fase 5 — CLI + TUI.** `emora-cli` jadi binary utama padanan
+  `bin/emora.js` (dispatch + help + trust-folder + app-lock seedphrase
+  `core/security.js` termasuk backup/wipe AES-256-GCM), crate baru
+  `emora-tui` (ratatui+crossterm: layar chat, markdown dasar, slash
+  commands, wizard /setup, history/model picker, approval prompt,
+  typewriter /stream), `core/modelProfiles.js` terport
+  (`emora-core::model_profiles` + `fetch_custom_models` di
+  emora-provider), `utils/toolsets.js` terport (`emora-core::toolset`,
+  filter registry nyata). Berfungsi nyata: TUI, repl, run, -r/-s sesi,
+  setup (menu + wizard provider/advanced/security/toolset/name/tavily/
+  context/review), model (list/save/use/rm/set/selector interaktif +
+  live scan), config list/get/set, toolset, backends, status (Ollama
+  live), doctor (auto-repair), migrate, swarm create/list/stop +
+  `swarm mesh` (tambahan Rust). Stub jujur berpesan fase: gateway/bot/
+  send + swarm start (Fase 7), skills/plugin/mcp/kl/obsidian/community/
+  install:*/publish:*/records (Fase 6), --web/webui (Fase 8); slash
+  TUI /skills /plugin /gateway /bot /records /artifact /learn /evolve
+  notice stub yang sama. Total 187 test Rust lulus (38 baru: parsing
+  dispatch, modelProfiles, wizard, state/keys/markdown/screen
+  TestBackend, slash, doctor/config/sesi, security crypto, mock LLM
+  chat), clippy bersih. Smoke test binary di tempdir: --help, status,
+  model list/set, config, doctor, repl EOF, setup non-TTY, stub
+  gateway, subcommand tak dikenal; TUI dijalankan via pty (header,
+  autocomplete, /help, Ctrl+C keluar + resume hint). Belum
+  terverifikasi: chat live ke provider sungguhan (tidak ada API key
+  dipakai; engine+provider teruji mock). Divergensi: `--root DIR` tambahan; config ditulis
+  config.yml; help/status tanpa warna; select non-TTY bernomor;
+  doctor tidak menjalankan test Node (cek registry+validasi config);
+  status gateway hanya baca konfigurasi (validasi live Fase 7);
+  /doctor TUI ringkas; code block markdown tanpa syntax highlight;
+  EMORA_STREAM repl tidak diport (ask penuh selalu).
 - [ ] **Fase 6 — Plugin/skill/MCP.** Skill registry, plugin manager +
   hooks (SessionStart/UserPromptSubmit/PreToolUse/PostToolUse), MCP client.
 - [ ] **Fase 7 — Gateway.** Telegram → Discord → Matrix → Slack →
@@ -146,6 +175,8 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
 ```bash
 cd emora-rs
 cargo test
+cargo run -p emora-cli -- --help
 cargo run -p emora-cli -- status --root ..
-cargo run -p emora-cli -- config list --root ..
+cargo run -p emora-cli -- repl --root ..
+cargo run -p emora-cli -- --root ..   # TUI (butuh TTY)
 ```

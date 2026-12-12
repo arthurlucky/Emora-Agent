@@ -24,6 +24,7 @@
 
 pub mod anthropic;
 pub mod client;
+pub mod custom_models;
 pub mod env;
 pub mod error;
 pub mod message;
@@ -34,6 +35,7 @@ pub mod resilient;
 pub mod resolve;
 
 pub use client::{create_llm, LlmClient};
+pub use custom_models::{fetch_custom_models, CustomModel};
 pub use env::Env;
 pub use error::{ProviderError, Result};
 pub use message::{
