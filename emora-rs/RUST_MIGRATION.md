@@ -1,6 +1,6 @@
 # EMORA → Rust: Rencana Konversi
 
-Status: **Fase 0–1 selesai** (fondasi + logika murni core). Branch: `rust-conversion`.
+Status: **Fase 0–2 selesai** (fondasi + logika murni + tools inti). Branch: `rust-conversion`.
 Strategi: **incremental (strangler)** — Rust hidup berdampingan dengan Node.js di
 `emora-rs/`, modul diport satu per satu dengan test paritas, Node.js baru
 dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
@@ -60,10 +60,19 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
   Rust lulus). Catatan: regex Rust tanpa lookahead/backreference —
   pola `(?!\S)` jadi `(?:\s|$)`; panjang pesan dihitung UTF-16 demi
   paritas `String.length`; file cost JSON kompatibel dua arah dengan JS.
-- [ ] **Fase 2 — Tools.** Trait `Tool` + tool file/bash/search/patch/undo/
-  todo/datetime dulu (yang punya test), sisanya menyusul. Aturan keamanan
-  AGENT.md dipertahankan: risk tier HIGH/MEDIUM/LOW, `confirm_risky`,
-  patch uniqueness ladder, snapshot undo.
+- [x] **Fase 2 — Tools inti.** Crate `emora-tools`: trait `Tool`
+  (pengganti LangChain `DynamicStructuredTool` + zod → JSON Schema),
+  registry dengan resolusi alias, `ToolContext` (pengganti cwd/env/global).
+  10 tool terport: `read_file`, `write_file`, `list_files`, `datetime`,
+  `todo_write`, `bash`, `search_text`, `patch`, `undo`, `redo` — test JS
+  diport 1:1, total 63 test Rust lulus, clippy bersih. Aturan keamanan
+  dipertahankan: risk tier + `confirm_risky`, patch uniqueness ladder +
+  diff preview, snapshot undo (format `.emora/undo` kompatibel JS).
+  Divergensi: `search_text` native (`engine: "rust-native"`, hormati
+  `.gitignore`) bukan shell-out ripgrep; `sendFile` di bash menunggu
+  gateway Fase 7; boundary workspace component-wise (lebih ketat dari
+  string-prefix JS). Sisa ±36 tool (web, git, zip, scheduler, swarm,
+  dll) menyusul di fase yang membutuhkannya.
 - [ ] **Fase 3 — Provider.** Klien OpenAI-compatible (streaming + tool
   call), lalu Anthropic & Gemini native, `resilient` retry/fallback,
   model profiles.
