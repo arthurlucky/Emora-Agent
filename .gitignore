@@ -16,7 +16,9 @@ webui/node_modules/
 webui/dist/
 downloads/
 .emora/
-.github/
+.github/*
+!.github/workflows/
+!.github/workflows/*.yml
 gateway/config.yml
 gateway/gateways.config.json
 
@@ -30,3 +32,8 @@ library/.index/
 skill_factory/patterns.json
 .DS_Store
 
+
+# Rust
+emora-rs/target/
+*.tar.gz
+*.sha256

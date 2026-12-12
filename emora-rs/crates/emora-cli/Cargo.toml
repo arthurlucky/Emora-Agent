@@ -1,0 +1,33 @@
+[package]
+name = "emora-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "EMORA command line interface (Rust port)"
+
+[[bin]]
+name = "emora-rs"
+path = "src/main.rs"
+
+[dependencies]
+emora-core = { path = "../emora-core" }
+emora-tools = { path = "../emora-tools" }
+emora-provider = { path = "../emora-provider" }
+emora-engine = { path = "../emora-engine" }
+emora-extensions = { path = "../emora-extensions" }
+emora-tui = { path = "../emora-tui" }
+emora-gateway = { path = "../emora-gateway" }
+emora-webui = { path = "../emora-webui" }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+crossterm = "0.28"
+sha2 = "0.10"
+aes-gcm = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }

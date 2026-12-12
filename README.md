@@ -1,5 +1,12 @@
 # 🌟 EMORA — Autonomous AI Agent
 
+> 🦀 **Versi Rust** (satu binary, tanpa Node.js untuk jalur utama) ada di
+> [`emora-rs/`](emora-rs/README.md) — TUI, CLI, gateway, dan Web UI yang sama,
+> hasil konversi bertahap Fase 0–9 (lihat
+> [`emora-rs/RUST_MIGRATION.md`](emora-rs/RUST_MIGRATION.md)). Versi Node.js di
+> bawah ini tetap ada sebagai fallback; WhatsApp/plugin JS opsional masih
+> memakai Node sebagai sidecar.
+
 ![CI](https://github.com/arthurlucky/Emora-Agent/actions/workflows/ci.yml/badge.svg)
 ![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)

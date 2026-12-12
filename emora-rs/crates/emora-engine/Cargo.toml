@@ -1,0 +1,21 @@
+[package]
+name = "emora-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "EMORA chat engine (Rust port): ask loop, ReAct fallback, sessions, memory, subagents, swarm"
+
+[dependencies]
+emora-core = { path = "../emora-core" }
+emora-tools = { path = "../emora-tools" }
+emora-provider = { path = "../emora-provider" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+regex = { workspace = true }
+chrono = { workspace = true }
+chrono-tz = { workspace = true }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }

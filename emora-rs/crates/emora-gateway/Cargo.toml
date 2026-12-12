@@ -1,0 +1,28 @@
+[package]
+name = "emora-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "EMORA gateway messaging (Rust port Fase 7): Telegram, WhatsApp (sidecar Baileys), Discord, Slack, Matrix, cron"
+
+[dependencies]
+emora-core = { path = "../emora-core" }
+emora-tools = { path = "../emora-tools" }
+emora-provider = { path = "../emora-provider" }
+emora-engine = { path = "../emora-engine" }
+emora-extensions = { path = "../emora-extensions" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+regex = { workspace = true }
+chrono = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "process", "signal"] }
+futures-util = "0.3"
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["rustls-tls-webpki-roots", "connect"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util"] }
+futures-util = "0.3"
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }

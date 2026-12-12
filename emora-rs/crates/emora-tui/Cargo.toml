@@ -1,0 +1,19 @@
+[package]
+name = "emora-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "EMORA terminal UI (Rust port): ratatui chat screen, slash commands, setup wizard"
+
+[dependencies]
+emora-core = { path = "../emora-core" }
+emora-tools = { path = "../emora-tools" }
+emora-provider = { path = "../emora-provider" }
+emora-engine = { path = "../emora-engine" }
+emora-extensions = { path = "../emora-extensions" }
+emora-gateway = { path = "../emora-gateway" }
+serde_json = { workspace = true }
+ratatui = "0.29"
+crossterm = "0.28"
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
