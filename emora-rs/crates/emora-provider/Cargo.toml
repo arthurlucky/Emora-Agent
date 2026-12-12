@@ -1,0 +1,18 @@
+[package]
+name = "emora-provider"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "EMORA LLM providers (Rust port): registry, OpenAI-compatible + Anthropic clients, resilient retry/fallback"
+
+[dependencies]
+emora-tools = { path = "../emora-tools" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+futures-util = "0.3"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

@@ -1,6 +1,6 @@
 # EMORA → Rust: Rencana Konversi
 
-Status: **Fase 0–2 selesai** (fondasi + logika murni + tools inti). Branch: `rust-conversion`.
+Status: **Fase 0–3 selesai** (fondasi + logika murni + tools inti + provider). Branch: `rust-conversion`.
 Strategi: **incremental (strangler)** — Rust hidup berdampingan dengan Node.js di
 `emora-rs/`, modul diport satu per satu dengan test paritas, Node.js baru
 dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
@@ -73,9 +73,34 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
   gateway Fase 7; boundary workspace component-wise (lebih ketat dari
   string-prefix JS). Sisa ±36 tool (web, git, zip, scheduler, swarm,
   dll) menyusul di fase yang membutuhkannya.
-- [ ] **Fase 3 — Provider.** Klien OpenAI-compatible (streaming + tool
-  call), lalu Anthropic & Gemini native, `resilient` retry/fallback,
-  model profiles.
+- [x] **Fase 3 — Provider.** Crate `emora-provider`: registry 10 provider
+  (metadata + daftar model hardcoded + `detectProvider`/`getProviderMeta`/
+  `getDefaultModel`/`getKeyUrl`/`getModelContext`), klien
+  OpenAI-compatible via reqwest (non-streaming + SSE streaming dengan
+  akumulasi tool-call delta, usage, `parallel_tool_calls`, quirk
+  per-provider: factory vs direct, presedensi env key/model, preset
+  custom + wajib `MODEL_URL`, HF dedicated endpoint → model `tgi`,
+  Ollama host/`keep_alive`/`scanModels`, DeepSeek strip `-scrape`,
+  header OpenRouter), Anthropic native Messages API (system blocks +
+  `cache_control`, konversi `tool_use`/`tool_result`, streaming events),
+  Gemini lewat endpoint OpenAI-compatible-nya (seperti JS, bukan native),
+  `getProviderModels` live scan (`/models`, Ollama `/api/tags`,
+  OpenRouter `fetchModels` + cache 24 jam) dengan fallback hardcoded,
+  dan `resilient` retry/fallback (test JS diport 1:1). Tipe pesan
+  system/human/ai/tool siap untuk chat engine Fase 4 dan menyatu dengan
+  trait `Tool` emora-tools. Total 100 test Rust lulus (37 baru, semua
+  offline: mock HTTP server lokal + parser SSE), clippy bersih. Belum
+  terverifikasi: panggilan live ke provider sungguhan (tidak ada API key
+  yang dipakai di fase ini). Divergensi: env di-inject sebagai snapshot
+  `Env` (bukan baca `process.env` langsung) demi testabilitas; key
+  hilang di provider direct (openai/deepseek/nvidia/anthropic) error
+  saat `create_llm` (JS: throw di konstruktor SDK); hook test
+  `base_url_override` tanpa padanan JS; belum ada parameter
+  AbortSignal (drop future = batal); streaming Anthropic diimplementasi
+  walau JS mematok `streaming:false`; `CUSTOM_MAX_TOKENS`/
+  `CUSTOM_TEMPERATURE` di dokumentasi customEndpoint ternyata tidak
+  dibaca kode JS, jadi tidak diport. `core/modelProfiles.js` belum
+  diport (menyusul bersama CLI/TUI yang memakainya).
 - [ ] **Fase 4 — Chat engine.** ReAct loop `core/chat.js`, session store
   SQLite, memory + semantic compaction, subagent (tokio task, maks 5,
   timeout 2 menit), swarm.
