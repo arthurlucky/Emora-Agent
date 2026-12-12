@@ -10,3 +10,4 @@ description = "EMORA core library (Rust port)"
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }
+regex = { workspace = true }

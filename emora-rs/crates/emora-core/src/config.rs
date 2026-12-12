@@ -242,9 +242,9 @@ impl Config {
     pub fn set(&mut self, root: &Path, key: &str, value: &str) -> Result<(), ConfigError> {
         if key.is_empty()
             || key.len() > 64
-            || !key
-                .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '-'))
+            || !key.chars().all(|c| {
+                c.is_ascii_uppercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '-')
+            })
         {
             return Err(ConfigError::InvalidKey(key.to_string()));
         }

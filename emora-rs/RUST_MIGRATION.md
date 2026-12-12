@@ -1,6 +1,6 @@
 # EMORA → Rust: Rencana Konversi
 
-Status: **Fase 0 selesai** (scaffold + config + `status`). Branch: `rust-conversion`.
+Status: **Fase 0–1 selesai** (fondasi + logika murni core). Branch: `rust-conversion`.
 Strategi: **incremental (strangler)** — Rust hidup berdampingan dengan Node.js di
 `emora-rs/`, modul diport satu per satu dengan test paritas, Node.js baru
 dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
@@ -54,9 +54,12 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
   perintah `status`, `config list|get`, `--version`. 6 unit test.
   Divergensi disengaja: loading config read-only (JS menulis `config.yml`
   dan me-rename `.env` saat import; Rust hanya menulis saat diminta).
-- [ ] **Fase 1 — Logika murni core.** `riskClassifier`, `linkBudget`,
-  `costTracker`, `errorClassifier`, `lazyResolver` + port test JS-nya
-  jadi test Rust. Tanpa I/O, paritas mudah dibuktikan.
+- [x] **Fase 1 — Logika murni core.** `risk` (riskClassifier),
+  `link_budget`, `cost_tracker`, `error_classifier`, `tool_manifest`,
+  `lazy_resolver` di `emora-core`, test JS diport 1:1 (total 33 test
+  Rust lulus). Catatan: regex Rust tanpa lookahead/backreference —
+  pola `(?!\S)` jadi `(?:\s|$)`; panjang pesan dihitung UTF-16 demi
+  paritas `String.length`; file cost JSON kompatibel dua arah dengan JS.
 - [ ] **Fase 2 — Tools.** Trait `Tool` + tool file/bash/search/patch/undo/
   todo/datetime dulu (yang punya test), sisanya menyusul. Aturan keamanan
   AGENT.md dipertahankan: risk tier HIGH/MEDIUM/LOW, `confirm_risky`,
