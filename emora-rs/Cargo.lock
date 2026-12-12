@@ -196,6 +196,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "emora-engine"
+version = "1.2.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "emora-core",
+ "emora-provider",
+ "emora-tools",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "emora-provider"
 version = "1.2.0"
 dependencies = [

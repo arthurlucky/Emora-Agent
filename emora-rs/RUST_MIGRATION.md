@@ -1,6 +1,6 @@
 # EMORA → Rust: Rencana Konversi
 
-Status: **Fase 0–3 selesai** (fondasi + logika murni + tools inti + provider). Branch: `rust-conversion`.
+Status: **Fase 0–4 selesai** (fondasi + logika murni + tools inti + provider + chat engine). Branch: `rust-conversion`.
 Strategi: **incremental (strangler)** — Rust hidup berdampingan dengan Node.js di
 `emora-rs/`, modul diport satu per satu dengan test paritas, Node.js baru
 dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
@@ -31,7 +31,7 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
 | `@langchain/core` + `zod` | trait `Tool` sendiri + `serde_json` schema | LangChain tidak perlu diganti 1:1; yang dipakai cuma tool-calling |
 | `@langchain/openai`, axios | `reqwest` + SSE manual | Mayoritas provider OpenAI-compatible: Groq, OpenRouter, DeepSeek, NVIDIA, Ollama, custom |
 | Anthropic / Gemini SDK | `reqwest` langsung ke REST API | Format tool-call beda, adapter sendiri |
-| `better-sqlite3` | `rusqlite` (bundled) | Skema DB yang sama, file sesi lama tetap terbaca |
+| `better-sqlite3` | — | Ternyata tidak dipakai untuk sesi: JS file-based JSON (`memory/*.json`), diport apa adanya di Fase 4 |
 | `js-yaml`, `dotenv` | `serde_yaml`, parser sendiri | ✅ selesai di Fase 0 |
 | Ink + React (TUI) | `ratatui` + `crossterm` | Rewrite UI, state reducer dipertahankan konsepnya |
 | Express + cors + multer | `axum` + `tower-http` | Frontend React dipertahankan, disajikan statis |
@@ -101,9 +101,35 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
   `CUSTOM_TEMPERATURE` di dokumentasi customEndpoint ternyata tidak
   dibaca kode JS, jadi tidak diport. `core/modelProfiles.js` belum
   diport (menyusul bersama CLI/TUI yang memakainya).
-- [ ] **Fase 4 — Chat engine.** ReAct loop `core/chat.js`, session store
-  SQLite, memory + semantic compaction, subagent (tokio task, maks 5,
-  timeout 2 menit), swarm.
+- [x] **Fase 4 — Chat engine.** Crate `emora-engine`: `ask()` penuh
+  (system prompt stable/volatile + cache per path AGENT, AGENT vs
+  AGENT_LITE via agentMode, promptSafety, fakta sesi + fast-mode hint +
+  hook context di volatile block, slash invocation manual, thinking
+  soft-switch, window riwayat, kompaksi semantik + ekstrak fakta
+  cooldown 10 menit, link budget, lazy tool resolution, retry
+  terklasifikasi + failover provider, emergency compaction, pesan auth
+  401, ReAct fallback, tool loop paralel + approval gate
+  autonomous/safe/plan + iterasi maks 25 + truncasi output 12k, cost
+  tracking, simpan sesi + judul stage-1/2), ReAct engine
+  (build/parse/loop), session store + memory file JSON persis JS
+  (**bukan SQLite** — plan awal salah tebak, JS file-based:
+  `memory/<id>.json`, `sessions.meta.json`, cache LRU 50/TTL 30 menit),
+  session memory (fakta maks 40 FIFO + dedup, searchHistory keyword +
+  index, extractSemanticFacts), subagent engine (tokio task, maks 5
+  bersamaan, timeout 2 menit, dedup 30 detik, inbox, kill/sendMessage/
+  cleanup, event callback), `delegateToSubagent`, dan swarm mesh
+  3 peran paralel. Total 149 test Rust lulus (49 baru, mock LLM
+  offline), clippy bersih. Belum terverifikasi: panggilan live LLM
+  sungguhan lewat engine (provider-nya sendiri sudah teruji mock HTTP
+  di Fase 3). Divergensi: skill registry/plugin hooks/knowledge
+  library/pattern tracker/auto-skill-evaluator adalah Fase 6 — engine
+  menerima trait `EngineHooks` (default no-op fail-open persis
+  "tidak terpasang"); `onApproval` sinkron dan approval satu batch
+  dicek sebelum tool mana pun jalan; lazy tools berlaku juga ke
+  panggilan utama (JS hanya failover); LLM failover diinjeksi
+  (`failover_llms_from_env` membangunnya dari `MODEL_FAILOVER`);
+  direktori memory eksplisit (JS punya dua default berbeda);
+  hash dedup subagent bukan md5 (internal saja).
 - [ ] **Fase 5 — CLI + TUI.** Sub-command `cli/` satu per satu, TUI
   ratatui, setup wizard.
 - [ ] **Fase 6 — Plugin/skill/MCP.** Skill registry, plugin manager +
