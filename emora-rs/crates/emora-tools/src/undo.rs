@@ -223,10 +223,10 @@ impl UndoStore {
 pub struct Undo;
 
 impl Tool for Undo {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "undo"
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Batalkan perubahan file terakhir (write_file atau patch). Pakai snapshot yang direkam otomatis. Setiap new edit akan meng-invalidate redo stack."
     }
     fn schema(&self) -> Value {
@@ -243,10 +243,10 @@ impl Tool for Undo {
 pub struct Redo;
 
 impl Tool for Redo {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "redo"
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Ulangi perubahan yang di-undo. Hanya bekerja jika tidak ada edit baru sejak undo terakhir."
     }
     fn schema(&self) -> Value {

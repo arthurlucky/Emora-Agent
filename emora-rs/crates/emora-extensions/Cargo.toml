@@ -1,0 +1,24 @@
+[package]
+name = "emora-extensions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "EMORA extensions (Rust port Fase 6): skills, plugins+hooks+sidecar, MCP, knowledge library, obsidian, records, artifacts, community hub"
+
+[dependencies]
+emora-core = { path = "../emora-core" }
+emora-tools = { path = "../emora-tools" }
+emora-provider = { path = "../emora-provider" }
+emora-engine = { path = "../emora-engine" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+regex = { workspace = true }
+chrono = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+aes-gcm = "0.10"
+sha2 = "0.10"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }

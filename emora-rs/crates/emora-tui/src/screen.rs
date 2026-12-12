@@ -10,7 +10,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::markdown::{render_markdown, CYAN, DIM, GREEN, MUTED, PRIMARY, PURPLE, RED, YELLOW};
-use crate::state::{slash_suggestions, AppState, Role, View};
+use crate::state::{slash_suggestions_with, AppState, Role, View};
 use crate::wizard::WizardStep;
 
 pub fn draw(frame: &mut Frame, state: &AppState) {
@@ -79,7 +79,7 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
     }
 
     // Saran autocomplete slash.
-    let suggestions = slash_suggestions(&state.input);
+    let suggestions = slash_suggestions_with(&state.input, &state.skill_commands);
     if !suggestions.is_empty() && state.view == View::Chat {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(

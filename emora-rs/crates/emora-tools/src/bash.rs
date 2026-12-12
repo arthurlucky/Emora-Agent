@@ -153,10 +153,10 @@ fn run_shell(ctx: &ToolContext, command: &str, work_dir: &PathBuf, timeout_ms: u
 pub struct Bash;
 
 impl Tool for Bash {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "bash"
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Jalankan perintah terminal/bash/shell nyata. Perintah diklasifikasikan 3 tingkat risiko: LOW (jalan normal), MEDIUM (ditolak default, perlu confirm_risky:true setelah konfirmasi user — mis. rm -rf direktori sistem, curl|bash, eval), HIGH (diblokir permanen, tidak bisa di-override — fork bomb, mkfs, wipe root/home, shutdown). BISA JUGA untuk kirim file ke user via Telegram ATAU WhatsApp (otomatis sesuai gateway aktif) menggunakan perintah khusus: sendFile --pathfile=\"...\" --text=\"...\""
     }
     fn schema(&self) -> Value {

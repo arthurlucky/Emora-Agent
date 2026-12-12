@@ -4,9 +4,8 @@
 //! (slashCommands.js), setup wizard /setup (wizard.js), event loop +
 //! agent controller (index.js/App.js/agentController.js).
 //!
-//! Slash yang backend-nya fase berikutnya (/skills /plugin /gateway
-//! /bot /records /artifact /learn /evolve) menampilkan notice stub
-//! jujur. /doctor ringkas (penuh: `emora doctor`).
+//! Fase 6: /skills /plugin /records /artifact /learn /evolve nyata;
+//! /gateway /bot stub Fase 7. /doctor ringkas (penuh: `emora doctor`).
 
 pub mod app;
 pub mod keys;

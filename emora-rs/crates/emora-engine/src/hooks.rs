@@ -31,6 +31,12 @@ pub enum PreToolDecision {
 /// Semua titik colok Fase 6 yang disentuh chat engine. Semua method punya
 /// default fail-open/no-op persis perilaku JS saat subsistemnya absen.
 pub trait EngineHooks: Send + Sync {
+    /// Versi katalog skill/library; berubah saat create/toggle/install
+    /// supaya SystemPromptCache menginvalidasi katalog.
+    fn catalog_version(&self) -> u64 {
+        0
+    }
+
     /// Katalog skill untuk system prompt (`buildSkillCatalog`).
     fn skill_catalog(&self) -> String {
         "(Belum ada skill tersimpan.)".to_string()

@@ -136,8 +136,8 @@ pub fn normalize_path(path: &Path) -> PathBuf {
 }
 
 pub trait Tool: Send + Sync {
-    fn name(&self) -> &'static str;
-    fn description(&self) -> &'static str;
+    fn name(&self) -> &str;
+    fn description(&self) -> &str;
     /// JSON Schema for the arguments object (sent to the LLM provider).
     fn schema(&self) -> Value;
     /// Run the tool. Errors are returned as `❌ …` strings, like the JS.
@@ -174,15 +174,32 @@ impl ToolRegistry {
         self.tools.push(tool);
     }
 
-    pub fn names(&self) -> Vec<&'static str> {
-        self.tools.iter().map(|t| t.name()).collect()
+    pub fn names(&self) -> Vec<String> {
+        self.tools.iter().map(|t| t.name().to_string()).collect()
+    }
+
+    pub fn remove(&mut self, name: &str) -> bool {
+        let before = self.tools.len();
+        self.tools.retain(|t| t.name() != name);
+        self.tools.len() != before
+    }
+
+    /// Register, mengganti tool bernama sama (reload plugin/MCP).
+    pub fn replace(&mut self, tool: Box<dyn Tool>) {
+        self.remove(tool.name());
+        self.tools.push(tool);
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &dyn Tool> {
+        self.tools.iter().map(|t| t.as_ref())
     }
 
     pub fn get(&self, name: &str) -> Option<&dyn Tool> {
         let canon = canonical_name(name);
         self.tools
             .iter()
-            .find(|t| t.name() == canon)
+            .find(|t| t.name() == name)
+            .or_else(|| self.tools.iter().find(|t| t.name() == canon))
             .map(|t| t.as_ref())
     }
 

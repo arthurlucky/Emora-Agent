@@ -34,10 +34,10 @@ fn head_tail(s: &str, note: &str) -> String {
 pub struct ReadFile;
 
 impl Tool for ReadFile {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "read_file"
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Baca isi file teks (max 100KB, auto head+tail jika >12k chars). Tolak file biner."
     }
     fn schema(&self) -> Value {
@@ -120,10 +120,10 @@ impl Tool for ReadFile {
 pub struct WriteFile;
 
 impl Tool for WriteFile {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "write_file"
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Buat file BARU atau rewrite total (max 500KB). Untuk edit parsial file yang ada, gunakan patch (ada diff preview + uniqueness check). Otomatis snapshot untuk undo."
     }
     fn schema(&self) -> Value {
@@ -177,10 +177,10 @@ impl Tool for WriteFile {
 pub struct ListFiles;
 
 impl Tool for ListFiles {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "list_files"
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Tampilkan daftar file."
     }
     fn schema(&self) -> Value {

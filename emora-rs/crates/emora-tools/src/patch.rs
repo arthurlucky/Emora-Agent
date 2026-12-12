@@ -251,10 +251,10 @@ pub fn patch_string(
 pub struct Patch;
 
 impl Tool for Patch {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "patch"
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Edit file in-place: ganti old_string dengan new_string, DENGAN pengecekan keunikan (menolak & minta konteks lebih spesifik kalau old_string ditemukan >1 kali) dan mengembalikan preview diff (@@ ... @@). 5 tingkat pencocokan otomatis dari paling strict: exact → trim-trailing → whitespace-normalized → ignore-comments → case-insensitive. Set replace_all:true untuk sengaja mengganti SEMUA kecocokan sekaligus. Set allow_risky_match:true HANYA sebagai upaya terakhir kalau ke-5 tingkat di atas gagal (fallback prefix-anchored, berisiko salah tempat — WAJIB tinjau ulang file setelahnya). Otomatis record snapshot ke .emora/undo/ sebelum edit (lihat tools/undo.js) — bisa di-undo kalau salah."
     }
     fn schema(&self) -> Value {

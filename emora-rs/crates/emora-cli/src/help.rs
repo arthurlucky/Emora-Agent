@@ -37,29 +37,26 @@ pub fn help_text(version: &str) -> String {
         (
             "CAPABILITIES",
             &[
-                (
-                    "emora skills",
-                    "Browse & kelola skill [belum diport: Fase 6]",
-                ),
+                ("emora skills", "Browse & kelola skill"),
                 (
                     "emora toolset ...",
                     "Preset grup tool aktif (list, use, on, off)",
                 ),
                 (
                     "emora plugin ...",
-                    "Kelola plugin (install, enable, disable) [Fase 6]",
+                    "Kelola plugin (install, enable, disable)",
                 ),
-                ("emora mcp ...", "MCP server manager [Fase 6]"),
-                ("emora obsidian ...", "Integrasi vault Obsidian [Fase 6]"),
+                ("emora mcp ...", "MCP server manager"),
+                ("emora obsidian ...", "Integrasi vault Obsidian"),
                 (
                     "emora backends ...",
                     "Backend SSH untuk shell_exec (list, add, rm)",
                 ),
-                ("emora kl ...", "Integrasi knowledge library [Fase 6]"),
+                ("emora kl ...", "Integrasi knowledge library"),
             ],
         ),
         (
-            "KNOWLEDGE LIBRARY (kl) [Fase 6]",
+            "KNOWLEDGE LIBRARY (kl)",
             &[
                 (
                     "emora kl vault",
@@ -72,7 +69,7 @@ pub fn help_text(version: &str) -> String {
             ],
         ),
         (
-            "COMMUNITY & PUBLISH [Fase 6]",
+            "COMMUNITY & PUBLISH",
             &[
                 ("emora install:skill <name>", "Install skill dari komunitas"),
                 ("emora install:tool <name>", "Install tool dari komunitas"),
@@ -111,7 +108,7 @@ pub fn help_text(version: &str) -> String {
                     "Swarm mesh 3 agen paralel (tambahan Rust)",
                 ),
                 ("emora status", "Status semua komponen sistem"),
-                ("emora records", "Vault kepribadian terenkripsi [Fase 6]"),
+                ("emora records", "Vault kepribadian terenkripsi"),
                 (
                     "emora --web",
                     "Jalankan CLI + dashboard browser (WebUI) [Fase 8]",

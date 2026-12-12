@@ -112,10 +112,10 @@ pub fn search(root: &Path, opts: &SearchOptions) -> Result<Vec<Value>, String> {
 pub struct SearchText;
 
 impl Tool for SearchText {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "search_text"
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Cari teks/pola di seluruh file workspace (mirip `grep -rn`). Pakai `rg` (ripgrep) kalau tersedia di sistem, otomatis fallback ke pencarian JS kalau tidak. Mendukung regex (regex:true), context line di sekitar match (context_lines), filter glob per jenis file (glob: \"**/*.js\"), dan pembatasan folder (path). Selalu mengabaikan node_modules/.git/dist/dll secara default."
     }
     fn schema(&self) -> Value {

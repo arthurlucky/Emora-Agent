@@ -3,9 +3,10 @@
 //! event tool + approval prompt lewat channel, slash commands
 //! (tui/slashCommands.js) untuk backend yang sudah ada di Rust.
 //!
-//! Divergensi: /doctor ringkas (penuh via `emora doctor`), /skills
-//! hanya daftar folder skill, /refresh spawn ulang binary ini,
-//! approval callback memblokir worker task ask (UI tetap jalan).
+//! Fase 6: /skills /plugin /records /artifact /learn /evolve nyata,
+//! slash tak dikenal yang ter-resolve registry fallthrough ke ask().
+//! Divergensi: /doctor ringkas (penuh via `emora doctor`), /refresh
+//! spawn ulang binary ini, approval callback memblokir worker ask.
 
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
@@ -55,6 +56,7 @@ enum AppEvent {
 
 pub struct TuiApp {
     root: PathBuf,
+    ext: emora_extensions::Extensions,
     env_extra: Vec<(String, String)>,
     state: AppState,
     engine: Option<Arc<ChatEngine>>,
@@ -76,9 +78,32 @@ impl TuiApp {
             .unwrap_or_else(|| self.root.join("memory"))
     }
 
+    fn refresh_ext(&mut self) {
+        let env = self.env();
+        let cfg = Config::load(&self.root);
+        let mut vars: HashMap<String, String> = std::env::vars().collect();
+        for key in cfg.keys() {
+            if let Some(v) = cfg.get_raw(&key) {
+                vars.insert(key, v);
+            }
+        }
+        for (k, v) in &self.env_extra {
+            vars.insert(k.clone(), v.clone());
+        }
+        let _ = env;
+        let version = self.ext.catalog_version.clone();
+        self.ext = emora_extensions::Extensions::new(self.root.clone(), vars);
+        self.ext.catalog_version = version;
+        self.state.skill_commands = emora_extensions::skill::list_all(&self.root)
+            .iter()
+            .map(|e| format!("/{}", e.slash_name))
+            .collect();
+    }
+
     fn build_engine(&mut self) -> Result<(), String> {
         let env = self.env();
-        let registry = Arc::new(filtered_registry(&self.root));
+        self.refresh_ext();
+        let registry = Arc::new(emora_extensions::build_registry(&self.ext));
         let definitions = tool_definitions(&registry);
         let llm = create_llm(&env, definitions.clone(), None, &CreateOptions::default())
             .map_err(|e| e.message)?;
@@ -86,7 +111,9 @@ impl TuiApp {
         cfg.memory_dir = self.memory_dir(&env);
         let mut tool_ctx = ToolContext::new(self.root.clone());
         tool_ctx.session_id = self.state.session_id.clone();
-        let engine = ChatEngine::new(cfg, Arc::new(llm), registry, tool_ctx)
+        let llm_arc: Arc<dyn emora_engine::ChatLlm> = Arc::new(llm);
+        let engine = ChatEngine::new(cfg, llm_arc.clone(), registry, tool_ctx)
+            .with_hooks(emora_extensions::build_hooks_with_llm(&self.ext, llm_arc))
             .with_failover(failover_llms_from_env(&env, definitions));
         self.engine = Some(Arc::new(engine));
         let meta = get_provider_meta(&env, None);
@@ -169,7 +196,7 @@ impl TuiApp {
 
     fn llm_arc(&self) -> Result<Arc<dyn emora_engine::ChatLlm>, String> {
         let env = self.env();
-        let registry = filtered_registry(&self.root);
+        let registry = emora_extensions::build_registry(&self.ext);
         let definitions = tool_definitions(&registry);
         let llm = create_llm(&env, definitions, None, &CreateOptions::default())
             .map_err(|e| e.message)?;
@@ -181,21 +208,7 @@ impl TuiApp {
             return false;
         };
         if let Some(notice) = stub_notice(&cmd.name) {
-            // /skills tetap tampilkan daftar folder skill lokal.
-            if cmd.name == "skills" {
-                let names = list_skill_names(&self.root);
-                if names.is_empty() {
-                    self.state.notice(notice);
-                } else {
-                    self.state.notice(format!(
-                        "Skill lokal ({}): {}\n{notice}",
-                        names.len(),
-                        names.join(", ")
-                    ));
-                }
-            } else {
-                self.state.notice(notice);
-            }
+            self.state.notice(notice);
             return true;
         }
         match cmd.name.as_str() {
@@ -347,7 +360,7 @@ impl TuiApp {
                     } else {
                         cfg_errors.join("; ")
                     },
-                    filtered_registry(&self.root).names().join(", "),
+                    emora_extensions::build_registry(&self.ext).names().join(", "),
                     self.state.session_id,
                 ));
             }
@@ -356,7 +369,7 @@ impl TuiApp {
             ),
             "toolset" => self.toolset_slash(&cmd.args),
             "undo" | "redo" => {
-                let registry = filtered_registry(&self.root);
+                let registry = emora_extensions::build_registry(&self.ext);
                 let mut tool_ctx = ToolContext::new(self.root.clone());
                 tool_ctx.session_id = self.state.session_id.clone();
                 let out = registry.execute(&tool_ctx, &cmd.name, &serde_json::json!({}));
@@ -380,7 +393,7 @@ impl TuiApp {
                 } else {
                     match self.llm_arc() {
                         Ok(llm) => {
-                            let registry = Arc::new(filtered_registry(&self.root));
+                            let registry = Arc::new(emora_extensions::build_registry(&self.ext));
                             let mut tool_ctx = ToolContext::new(self.root.clone());
                             tool_ctx.session_id = self.state.session_id.clone();
                             let task = cmd.arg_str.clone();
@@ -400,7 +413,7 @@ impl TuiApp {
                 } else {
                     match self.llm_arc() {
                         Ok(llm) => {
-                            let registry = Arc::new(filtered_registry(&self.root));
+                            let registry = Arc::new(emora_extensions::build_registry(&self.ext));
                             let mut tool_ctx = ToolContext::new(self.root.clone());
                             tool_ctx.session_id = self.state.session_id.clone();
                             let (role, prompt) = if cmd.name == "btw" {
@@ -449,14 +462,381 @@ impl TuiApp {
             "skin" => self
                 .state
                 .notice("ℹ Skin RPG belum diport ke TUI Rust (tema GitHub-dark bawaan)."),
+            "skills" => self.skills_slash(&cmd.args),
+            "plugin" | "plugins" => self.plugin_slash(&cmd.args),
+            "records" => {
+                if emora_extensions::records::is_initialized(&self.root) {
+                    self.state.notice(
+                        "🔐 Records vault terinisialisasi. Kelola: emora records view|list|reset",
+                    );
+                } else {
+                    self.state.notice(
+                        "Records vault belum dibuat. Setup: emora records setup",
+                    );
+                }
+            }
+            "artifact" | "artifacts" => self.artifact_slash(&cmd.args),
+            "learn" => self.learn_slash(&cmd.arg_str),
+            "evolve" => {
+                let out = emora_extensions::pattern::run_evolver(
+                    &self.root,
+                    &self.ext.catalog_version,
+                );
+                if let Some(engine) = &self.engine {
+                    engine.invalidate_system_prompt_cache();
+                }
+                self.state.notice(out);
+            }
             _ => {
-                self.state.error(format!(
-                    "Perintah \"/{}\" gak dikenal. Ketik /help … atau /skills …",
-                    cmd.name
-                ));
+                // Fallthrough: slash ter-resolve registry -> ask().
+                let candidates =
+                    emora_extensions::skill::resolve_candidates(&self.root, &cmd.name);
+                if candidates.is_empty() {
+                    self.state.error(format!(
+                        "Perintah \"/{}\" gak dikenal. Ketik /help … atau /skills …",
+                        cmd.name
+                    ));
+                } else {
+                    self.submit_chat(raw.to_string());
+                }
             }
         }
         true
+    }
+
+    fn skills_slash(&mut self, args: &[String]) {
+        if args.first().map(String::as_str) == Some("toggle") {
+            let Some(name) = args.get(1) else {
+                self.state.error("Gunakan: /skills toggle <nama>");
+                return;
+            };
+            match emora_extensions::skill::toggle_builtin(&self.root, name) {
+                Ok(enabled) => {
+                    self.ext.bump_catalog();
+                    self.refresh_ext();
+                    if let Some(engine) = &self.engine {
+                        engine.invalidate_system_prompt_cache();
+                    }
+                    self.state.notice(format!(
+                        "✓ Skill \"{name}\" sekarang {}.",
+                        if enabled { "aktif" } else { "nonaktif" }
+                    ));
+                }
+                Err(e) => self.state.error(format!("✗ {e}")),
+            }
+            return;
+        }
+        let mut lines = vec!["Skill builtin:".to_string()];
+        for (name, enabled, desc) in emora_extensions::skill::list_builtin_with_state(&self.root) {
+            lines.push(format!(
+                "  {} /{name} — {}",
+                if enabled { "✓ on " } else { "✗ off" },
+                desc.as_deref().unwrap_or("(tanpa deskripsi)")
+            ));
+        }
+        let others: Vec<_> = emora_extensions::skill::list_all(&self.root)
+            .into_iter()
+            .filter(|e| e.source != "builtin")
+            .collect();
+        if !others.is_empty() {
+            lines.push("Skill/command lain:".into());
+            for e in others {
+                lines.push(format!(
+                    "  /{} [{}] — {}",
+                    e.slash_name,
+                    e.source,
+                    e.description.as_deref().unwrap_or("(tanpa deskripsi)")
+                ));
+            }
+        }
+        lines.push("Toggle: /skills toggle <nama>".into());
+        self.state.notice(lines.join("\n"));
+    }
+
+    fn plugin_slash(&mut self, args: &[String]) {
+        match args.first().map(String::as_str) {
+            None | Some("list") => {
+                let plugins = emora_extensions::plugin::list_plugins(&self.root);
+                if plugins.is_empty() {
+                    self.state.notice("Belum ada plugin terpasang di plugins/.");
+                    return;
+                }
+                let mut lines = Vec::new();
+                for result in plugins {
+                    match result {
+                        Ok(info) => lines.push(format!(
+                            "{} {} v{}{} — {}",
+                            if info.disabled { "🚫" } else { "✓" },
+                            info.id,
+                            info.manifest.version.as_deref().unwrap_or("1.0.0"),
+                            if info.trusted { " (trusted)" } else { "" },
+                            info.manifest.description.as_deref().unwrap_or("")
+                        )),
+                        Err(e) => lines.push(format!("⚠ {e}")),
+                    }
+                }
+                self.state.notice(lines.join("\n"));
+            }
+            Some(action @ ("disable" | "enable")) => {
+                let Some(name) = args.get(1) else {
+                    self.state
+                        .error(format!("Gunakan: /plugin {action} <id|namaTool>"));
+                    return;
+                };
+                let enabled = action == "enable";
+                let result =
+                    if emora_extensions::plugin::plugin_info(&self.root, name).is_ok() {
+                        emora_extensions::plugin::set_enabled(
+                            &self.root,
+                            &emora_extensions::plugin::plugin_state_key(name),
+                            enabled,
+                        )
+                    } else {
+                        emora_extensions::plugin::set_enabled(&self.root, name, enabled)
+                    };
+                match result {
+                    Ok(()) => {
+                        self.ext.bump_catalog();
+                        self.engine = None;
+                        self.state.notice(format!(
+                            "✓ \"{name}\" {}.",
+                            if enabled { "diaktifkan" } else { "dinonaktifkan" }
+                        ));
+                    }
+                    Err(e) => self.state.error(format!("✗ {e}")),
+                }
+            }
+            Some("reload") => {
+                for info in emora_extensions::plugin::list_plugins(&self.root)
+                    .into_iter()
+                    .filter_map(|r| r.ok())
+                {
+                    emora_extensions::plugin::sidecar_stop(&self.root, &info.id);
+                }
+                self.ext.bump_catalog();
+                self.engine = None;
+                self.state
+                    .notice("✓ Plugin di-reload (sidecar direstart, registry dibangun ulang).");
+            }
+            Some("install") => {
+                self.state.notice(
+                    "Install plugin lewat CLI: emora plugin install <path|git-url> (ada prompt trust).",
+                );
+            }
+            Some(other) => self.state.error(format!(
+                "Subcommand /plugin tidak dikenal: {other}. Pilihan: list, disable, enable, reload, install"
+            )),
+        }
+    }
+
+    fn artifact_slash(&mut self, args: &[String]) {
+        let mut tool_ctx = ToolContext::new(self.root.clone());
+        tool_ctx.session_id = self.state.session_id.clone();
+        let store = emora_extensions::artifact::ArtifactStore::new(&tool_ctx.workspace_dir);
+        let session = self.state.session_id.clone();
+        match args.first().map(String::as_str) {
+            None | Some("list") => match store.list(&session) {
+                Ok(list) if list.is_empty() => self.state.notice("📭 Belum ada artifact."),
+                Ok(list) => self.state.notice(
+                    list.iter()
+                        .map(|a| {
+                            format!(
+                                "• [{}] {} ({}, v{})",
+                                a["id"].as_str().unwrap_or(""),
+                                a["name"].as_str().unwrap_or(""),
+                                a["type"].as_str().unwrap_or(""),
+                                a["version"]
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                ),
+                Err(e) => self.state.error(format!("✗ {e}")),
+            },
+            Some("get") => {
+                let Some(id) = args.get(1) else {
+                    self.state.error("Gunakan: /artifact get <id>");
+                    return;
+                };
+                match store.get(&session, id) {
+                    Ok(a) => self.state.notice(format!(
+                        "📄 {} ({}, v{})\n\n{}",
+                        a["name"].as_str().unwrap_or(""),
+                        a["type"].as_str().unwrap_or(""),
+                        a["version"],
+                        a["content"].as_str().unwrap_or("")
+                    )),
+                    Err(e) => self.state.error(format!("✗ {e}")),
+                }
+            }
+            Some("history") => {
+                let Some(id) = args.get(1) else {
+                    self.state.error("Gunakan: /artifact history <id>");
+                    return;
+                };
+                match store.history(&session, id) {
+                    Ok(h) => {
+                        let items = h.as_array().cloned().unwrap_or_default();
+                        self.state.notice(
+                            items
+                                .iter()
+                                .map(|x| {
+                                    format!(
+                                        "v{} — {}",
+                                        x["version"],
+                                        x["summary"].as_str().unwrap_or("")
+                                    )
+                                })
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                        );
+                    }
+                    Err(e) => self.state.error(format!("✗ {e}")),
+                }
+            }
+            Some("export") => {
+                let Some(id) = args.get(1) else {
+                    self.state.error("Gunakan: /artifact export <id> [path]");
+                    return;
+                };
+                match store.get(&session, id) {
+                    Ok(a) => {
+                        let dest = args
+                            .get(2)
+                            .map(PathBuf::from)
+                            .unwrap_or_else(|| {
+                                tool_ctx.workspace_dir.join(format!(
+                                    "{}.md",
+                                    a["name"].as_str().unwrap_or(id)
+                                ))
+                            });
+                        let dest = if dest.is_absolute() {
+                            dest
+                        } else {
+                            tool_ctx.workspace_dir.join(dest)
+                        };
+                        match std::fs::write(
+                            &dest,
+                            a["content"].as_str().unwrap_or(""),
+                        ) {
+                            Ok(()) => self
+                                .state
+                                .notice(format!("✓ Artifact diekspor ke {}", dest.display())),
+                            Err(e) => self.state.error(format!("✗ {e}")),
+                        }
+                    }
+                    Err(e) => self.state.error(format!("✗ {e}")),
+                }
+            }
+            Some("delete") => {
+                let Some(id) = args.get(1) else {
+                    self.state.error("Gunakan: /artifact delete <id>");
+                    return;
+                };
+                match store.delete(&session, id) {
+                    Ok(_) => self.state.notice(format!("✓ Artifact {id} dihapus.")),
+                    Err(e) => self.state.error(format!("✗ {e}")),
+                }
+            }
+            Some(other) => self.state.error(format!(
+                "Subcommand /artifact tidak dikenal: {other}. Pilihan: list, get, history, export, delete"
+            )),
+        }
+    }
+
+    fn learn_slash(&mut self, arg: &str) {
+        let name = arg.trim();
+        if name.is_empty() {
+            self.state.error("Gunakan: /learn <nama>");
+            return;
+        }
+        let transcript: Vec<String> = self
+            .state
+            .messages
+            .iter()
+            .map(|m| {
+                format!(
+                    "{}: {}",
+                    match m.role {
+                        Role::User => "User",
+                        Role::Assistant => "Assistant",
+                        _ => "Tool",
+                    },
+                    m.content
+                )
+            })
+            .collect();
+        if transcript.is_empty() {
+            self.state
+                .notice("Belum ada transkrip sesi untuk dijadikan skill.");
+            return;
+        }
+        let llm = match self.llm_arc() {
+            Ok(llm) => llm,
+            Err(e) => {
+                self.state.error(format!("✗ {e}"));
+                return;
+            }
+        };
+        let root = self.root.clone();
+        let name = name.to_string();
+        let version = self.ext.catalog_version.clone();
+        self.state.notice(format!(
+            "🎓 Membuat skill \"{name}\" dari sesi (background)…"
+        ));
+        self.spawn_background(async move {
+            let prompt = format!(
+                "Buat skill EMORA dari transkrip sesi berikut. Jawab HANYA JSON:\n{{\"description\": \"satu kalimat\", \"content\": \"# Panduan\\n...\"}}\n\nTranskrip:\n{}",
+                transcript.join("\n")
+            );
+            match emora_extensions::records::invoke_llm_text(
+                &llm,
+                "Kamu adalah penulis skill EMORA.",
+                &prompt,
+            )
+            .await
+            {
+                Ok(text) => {
+                    let cleaned = text
+                        .replace("```json", "")
+                        .replace("```", "")
+                        .trim()
+                        .to_string();
+                    let (description, content) =
+                        match serde_json::from_str::<serde_json::Value>(&cleaned) {
+                            Ok(v) => (
+                                v.get("description")
+                                    .and_then(|d| d.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                v.get("content")
+                                    .and_then(|d| d.as_str())
+                                    .unwrap_or(&text)
+                                    .to_string(),
+                            ),
+                            Err(_) => (String::new(), text.clone()),
+                        };
+                    match emora_extensions::skill_factory::create_skill_files(
+                        &root,
+                        &name,
+                        &description,
+                        &content,
+                        None,
+                        None,
+                        &version,
+                    ) {
+                        Ok(out) => format!(
+                            "✓ Skill \"{}\" dibuat di skill/{}/ (meta.json + katalog diperbarui). {}",
+                            name,
+                            emora_extensions::skill_factory::to_safe_name(&name),
+                            out["message"].as_str().unwrap_or("")
+                        ),
+                        Err(e) => format!("✗ Gagal membuat skill: {e}"),
+                    }
+                }
+                Err(e) => format!("✗ Gagal membuat skill: {e}"),
+            }
+        });
     }
 
     fn resume_slash(&mut self, arg: &str) {
@@ -665,7 +1045,7 @@ impl TuiApp {
             Some(preset) => match emora_core::toolset::apply_preset(&self.root, preset) {
                 Ok(groups) => {
                     self.engine = None;
-                    let count = filtered_registry(&self.root).names().len();
+                    let count = emora_extensions::build_registry(&self.ext).names().len();
                     self.state.notice(format!(
                         "✓ Preset \"{preset}\" aktif — {count} tool live (tanpa restart). Grup: {}",
                         groups.join(", ")
@@ -1032,7 +1412,10 @@ impl TuiApp {
                 Action::DeleteWord => self.state.delete_word_before(),
                 Action::ClearLine => self.state.clear_input(),
                 Action::Complete => {
-                    let suggestions = crate::state::slash_suggestions(&self.state.input);
+                    let suggestions = crate::state::slash_suggestions_with(
+                        &self.state.input,
+                        &self.state.skill_commands,
+                    );
                     if let Some(first) = suggestions.first() {
                         self.state.input = format!("{first} ");
                         self.state.cursor = self.state.input.chars().count();
@@ -1063,49 +1446,19 @@ fn env_snapshot(root: &Path, extra: &[(String, String)]) -> Env {
     Env::from_pairs(pairs)
 }
 
+#[cfg(test)]
 fn filtered_registry(root: &Path) -> ToolRegistry {
-    let active = emora_core::toolset::active_tool_names(root);
-    let mut reg = ToolRegistry::new();
-    macro_rules! add {
-        ($name:literal, $tool:expr) => {
-            if active.contains($name) {
-                reg.register(Box::new($tool));
-            }
-        };
-    }
-    add!("read_file", emora_tools::file_tools::ReadFile);
-    add!("write_file", emora_tools::file_tools::WriteFile);
-    add!("list_files", emora_tools::file_tools::ListFiles);
-    add!("datetime", emora_tools::datetime::Datetime);
-    add!("todo_write", emora_tools::todo::TodoWrite);
-    add!("bash", emora_tools::bash::Bash);
-    add!("search_text", emora_tools::search::SearchText);
-    add!("patch", emora_tools::patch::Patch);
-    add!("undo", emora_tools::undo::Undo);
-    add!("redo", emora_tools::undo::Redo);
-    reg
+    let ext = emora_extensions::Extensions::new(root.to_path_buf(), std::env::vars().collect());
+    emora_extensions::build_registry(&ext)
 }
 
 fn tool_definitions(registry: &ToolRegistry) -> Vec<ToolDefinition> {
     registry
         .names()
         .into_iter()
-        .filter_map(|name| registry.get(name))
+        .filter_map(|name| registry.get(&name))
         .map(|t| ToolDefinition::new(t.name(), t.description(), t.schema()))
         .collect()
-}
-
-fn list_skill_names(root: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(root.join("skill"))
-        .map(|rd| {
-            rd.filter_map(Result::ok)
-                .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
-                .map(|e| e.file_name().to_string_lossy().to_string())
-                .collect()
-        })
-        .unwrap_or_default();
-    names.sort();
-    names
 }
 
 fn copy_to_clipboard(text: &str) -> bool {
@@ -1191,6 +1544,7 @@ pub async fn run_tui(root: &Path, resume_session: Option<String>) -> ExitCode {
     }
     let mut app = TuiApp {
         root: root.to_path_buf(),
+        ext: emora_extensions::Extensions::new(root.to_path_buf(), std::env::vars().collect()),
         env_extra: Vec::new(),
         state,
         engine: None,
@@ -1315,6 +1669,48 @@ pub async fn run_tui(root: &Path, resume_session: Option<String>) -> ExitCode {
     let _ = terminal.backend_mut().execute(LeaveAlternateScreen);
     let _ = terminal.show_cursor();
 
+    // Auto-record records vault (intended JS, dulu mati karena bug import).
+    if app.state.had_conversation && emora_extensions::records::is_initialized(root) {
+        if let Ok(key) = std::env::var("EMORA_RECORDS_KEY") {
+            if !key.is_empty() {
+                let user_messages: Vec<String> = app
+                    .state
+                    .messages
+                    .iter()
+                    .filter(|m| m.role == Role::User)
+                    .map(|m| m.content.clone())
+                    .collect();
+                if emora_extensions::records::has_personality_signals(&user_messages) {
+                    app.refresh_ext();
+                    if let Ok(llm) = emora_extensions::records::llm_from_vars(&app.ext.vars) {
+                        let extract = emora_extensions::records::extract_and_record(
+                            root,
+                            &user_messages,
+                            &key,
+                            |system, user| {
+                                let llm = llm.clone();
+                                async move {
+                                    emora_extensions::records::invoke_llm_text(&llm, &system, &user)
+                                        .await
+                                }
+                            },
+                        );
+                        match tokio::time::timeout(Duration::from_secs(60), extract).await {
+                            Ok(Ok(n)) if n > 0 => {
+                                println!("  🔐 Records: {n} fakta baru tersimpan ke vault.")
+                            }
+                            Ok(Ok(_)) => {}
+                            Ok(Err(e)) => {
+                                eprintln!("  ⚠ Records auto-record gagal: {e}")
+                            }
+                            Err(_) => eprintln!("  ⚠ Records auto-record timeout."),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Ringkasan keluar (tui/index.js cleanup).
     println!("\x1b[2J\x1b[H");
     if !app.state.had_conversation {
@@ -1352,7 +1748,7 @@ mod tests {
         let env = env_snapshot(&dir, &[("MODEL_NAME".into(), "x".into())]);
         assert_eq!(env.get("MODEL_PROVIDER"), Some("groq"));
         assert_eq!(env.get("MODEL_NAME"), Some("x"));
-        assert_eq!(filtered_registry(&dir).names().len(), 10);
+        assert!(filtered_registry(&dir).names().len() >= 15);
         std::fs::remove_dir_all(dir).ok();
     }
 }

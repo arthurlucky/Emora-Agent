@@ -42,7 +42,9 @@ async fn ask_with_mock_llm_saves_session() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let registry = Arc::new(filtered_registry(&dir));
-    assert_eq!(registry.names().len(), 10);
+    assert!(registry.names().len() >= 15, "{:?}", registry.names());
+    assert!(registry.get("knowledge_library").is_some());
+    assert!(registry.get("skill_factory").is_some());
     let mut cfg = ChatConfig::new(dir.clone());
     cfg.memory_dir = dir.join("memory");
     cfg.model_name = "mock-1".into();

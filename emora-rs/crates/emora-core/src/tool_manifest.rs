@@ -216,7 +216,7 @@ pub const TOOL_MANIFEST: &[ToolMeta] = &[
         alias_of: Some("session_memory"),
     },
     ToolMeta {
-        name: "artifact_tool",
+        name: "artifact",
         group: "dev",
         essential: false,
         needs_network: false,
@@ -224,12 +224,12 @@ pub const TOOL_MANIFEST: &[ToolMeta] = &[
         alias_of: None,
     },
     ToolMeta {
-        name: "artifact",
+        name: "artifact_tool",
         group: "dev",
         essential: false,
         needs_network: false,
         parallel_safe: true,
-        alias_of: Some("artifact_tool"),
+        alias_of: Some("artifact"),
     },
     ToolMeta {
         name: "datetime",

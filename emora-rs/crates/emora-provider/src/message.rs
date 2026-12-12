@@ -40,7 +40,7 @@ impl ToolDefinition {
         registry
             .names()
             .into_iter()
-            .filter_map(|n| registry.get(n))
+            .filter_map(|n| registry.get(&n))
             .map(Self::from_tool)
             .collect()
     }

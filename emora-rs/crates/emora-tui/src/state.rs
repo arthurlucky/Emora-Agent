@@ -93,6 +93,8 @@ pub struct AppState {
     pub history_index: Option<usize>,
     pub quit: bool,
     pub had_conversation: bool,
+    /// Nama skill/command untuk autocomplete ("/<slashName>").
+    pub skill_commands: Vec<String>,
 }
 
 impl AppState {
@@ -118,6 +120,7 @@ impl AppState {
             history_index: None,
             quit: false,
             had_conversation: false,
+            skill_commands: Vec::new(),
         }
     }
 
@@ -297,16 +300,27 @@ pub const AVAILABLE_COMMANDS: &[&str] = &[
 ];
 
 /// Saran autocomplete untuk input yang sedang diketik (prefix /...).
-pub fn slash_suggestions(input: &str) -> Vec<&'static str> {
+pub fn slash_suggestions(input: &str) -> Vec<String> {
+    slash_suggestions_with(input, &[])
+}
+
+/// Autocomplete termasuk nama skill/command dari registry.
+pub fn slash_suggestions_with(input: &str, extra: &[String]) -> Vec<String> {
     let t = input.trim_start();
     if !t.starts_with('/') || t.contains(' ') {
         return Vec::new();
     }
-    AVAILABLE_COMMANDS
+    let mut out: Vec<String> = AVAILABLE_COMMANDS
         .iter()
         .filter(|c| c.starts_with(t) && **c != t)
-        .copied()
-        .collect()
+        .map(|c| c.to_string())
+        .collect();
+    for c in extra {
+        if c.starts_with(t) && c != t && !out.contains(c) {
+            out.push(c.clone());
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -339,8 +353,8 @@ mod tests {
 
     #[test]
     fn suggestions_and_messages() {
-        assert!(slash_suggestions("/mo").contains(&"/mode"));
-        assert!(slash_suggestions("/mo").contains(&"/model"));
+        assert!(slash_suggestions("/mo").contains(&"/mode".to_string()));
+        assert!(slash_suggestions("/mo").contains(&"/model".to_string()));
         assert!(slash_suggestions("halo").is_empty());
         assert!(slash_suggestions("/mode safe").is_empty());
         let mut s = AppState::new("id".into(), "t".into());

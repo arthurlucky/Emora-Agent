@@ -46,71 +46,6 @@ pub const STUBS: &[Stub] = &[
         phase: 8,
         what: "Web UI (server axum + dashboard browser)",
     },
-    Stub {
-        command: "skills",
-        phase: 6,
-        what: "skill manager (skill registry)",
-    },
-    Stub {
-        command: "skill",
-        phase: 6,
-        what: "skill manager (skill registry)",
-    },
-    Stub {
-        command: "plugin",
-        phase: 6,
-        what: "plugin manager + hooks",
-    },
-    Stub {
-        command: "plugins",
-        phase: 6,
-        what: "plugin manager + hooks",
-    },
-    Stub {
-        command: "mcp",
-        phase: 6,
-        what: "MCP server manager",
-    },
-    Stub {
-        command: "kl",
-        phase: 6,
-        what: "knowledge library",
-    },
-    Stub {
-        command: "obsidian",
-        phase: 6,
-        what: "integrasi vault Obsidian (knowledge library)",
-    },
-    Stub {
-        command: "install:skill",
-        phase: 6,
-        what: "install skill dari komunitas",
-    },
-    Stub {
-        command: "install:tool",
-        phase: 6,
-        what: "install tool dari komunitas",
-    },
-    Stub {
-        command: "publish:skill",
-        phase: 6,
-        what: "publish skill ke komunitas",
-    },
-    Stub {
-        command: "publish:tool",
-        phase: 6,
-        what: "publish tool ke komunitas",
-    },
-    Stub {
-        command: "community",
-        phase: 6,
-        what: "fitur komunitas",
-    },
-    Stub {
-        command: "records",
-        phase: 6,
-        what: "vault kepribadian terenkripsi (recordsManager)",
-    },
 ];
 
 pub fn stub_for(command: &str) -> Option<&'static Stub> {
@@ -142,6 +77,17 @@ pub enum Command {
     Swarm(Vec<String>),
     Doctor,
     Migrate,
+    Skills(Vec<String>),
+    Plugin(Vec<String>),
+    Mcp(Vec<String>),
+    Kl(Vec<String>),
+    Obsidian(Vec<String>),
+    Records(Vec<String>),
+    InstallSkill(Vec<String>),
+    InstallTool(Vec<String>),
+    PublishSkill(Vec<String>),
+    PublishTool(Vec<String>),
+    Community(Vec<String>),
     Stub(&'static Stub),
     Unknown(String),
 }
@@ -229,6 +175,17 @@ pub fn parse_args(argv: &[String], env_repl: bool) -> Result<ParsedArgs, String>
         Some("swarm") | Some("container") => Command::Swarm(rest),
         Some("doctor") => Command::Doctor,
         Some("migrate") => Command::Migrate,
+        Some("skills") | Some("skill") => Command::Skills(rest),
+        Some("plugin") | Some("plugins") => Command::Plugin(rest),
+        Some("mcp") => Command::Mcp(rest),
+        Some("kl") => Command::Kl(rest),
+        Some("obsidian") => Command::Obsidian(rest),
+        Some("records") => Command::Records(rest),
+        Some("install:skill") => Command::InstallSkill(rest),
+        Some("install:tool") => Command::InstallTool(rest),
+        Some("publish:skill") => Command::PublishSkill(rest),
+        Some("publish:tool") => Command::PublishTool(rest),
+        Some("community") => Command::Community(rest),
         Some(other) => match stub_for(other) {
             Some(stub) => Command::Stub(stub),
             None => Command::Unknown(other.to_string()),
@@ -306,10 +263,15 @@ mod tests {
             Command::Stub(s) => assert_eq!(s.phase, 8),
             other => panic!("{other:?}"),
         }
-        match p(&["kl", "list"]) {
-            Command::Stub(s) => assert_eq!(s.phase, 6),
-            other => panic!("{other:?}"),
-        }
+        assert_eq!(p(&["kl", "list"]), Command::Kl(vec!["list".into()]));
+        assert_eq!(
+            p(&["skills", "inspect", "x"]),
+            Command::Skills(vec!["inspect".into(), "x".into()])
+        );
+        assert_eq!(
+            p(&["install:skill", "@u/n", "--yes"]),
+            Command::InstallSkill(vec!["@u/n".into(), "--yes".into()])
+        );
         let msg = stub_message(stub_for("send").unwrap());
         assert!(msg.contains("belum diport ke Rust (Fase 7)"));
         assert!(msg.contains("pakai versi Node.js"));

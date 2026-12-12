@@ -11,6 +11,7 @@ emora-core = { path = "../emora-core" }
 emora-tools = { path = "../emora-tools" }
 emora-provider = { path = "../emora-provider" }
 emora-engine = { path = "../emora-engine" }
+emora-extensions = { path = "../emora-extensions" }
 serde_json = { workspace = true }
 ratatui = "0.29"
 crossterm = "0.28"

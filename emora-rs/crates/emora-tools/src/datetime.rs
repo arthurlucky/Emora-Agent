@@ -76,10 +76,10 @@ fn group_thousands(n: i64) -> String {
 pub struct Datetime;
 
 impl Tool for Datetime {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "datetime"
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Ambil tanggal dan waktu saat ini, format sebuah tanggal, atau hitung selisih hari antara dua tanggal. Gunakan saat user bertanya tentang waktu, hari, bulan, atau tahun sekarang."
     }
     fn schema(&self) -> Value {

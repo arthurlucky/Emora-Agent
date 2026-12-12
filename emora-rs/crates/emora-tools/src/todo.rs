@@ -111,10 +111,10 @@ pub fn write_todos(store: &TodoStore, session_id: &str, todos: &[TodoItem]) -> S
 pub struct TodoWrite;
 
 impl Tool for TodoWrite {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "todo_write"
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Buat/perbarui daftar task terstruktur (checklist) yang terlihat oleh user — untuk task MULTI-LANGKAH yang butuh 3+ tahap berbeda atau task kompleks yang perlu perencanaan. JANGAN dipakai untuk task 1 langkah sederhana (overhead, bukan bantuan). SELALU kirim SELURUH daftar terbaru tiap kali memanggil (bukan cuma item yang berubah). Tandai SATU item sebagai in_progress SAAT kamu mulai mengerjakannya, lalu segera ubah ke completed SETELAH benar-benar selesai (jangan menumpuk banyak completed sekaligus di akhir — update secara real-time supaya user bisa lihat progress). Maksimal satu item boleh in_progress dalam satu waktu."
     }
     fn schema(&self) -> Value {

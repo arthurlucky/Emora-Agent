@@ -408,9 +408,9 @@ impl SystemPromptConfig {
 /// di Rust cache-nya milik engine, bukan global).
 #[derive(Default)]
 pub struct SystemPromptCache {
-    prompts: Mutex<HashMap<PathBuf, String>>,
-    skill_catalog: Mutex<Option<String>>,
-    library_summary: Mutex<Option<String>>,
+    prompts: Mutex<HashMap<(PathBuf, u64), String>>,
+    skill_catalog: Mutex<Option<(u64, String)>>,
+    library_summary: Mutex<Option<(u64, String)>>,
 }
 
 impl SystemPromptCache {
@@ -426,24 +426,30 @@ impl SystemPromptCache {
     }
 
     fn skill_catalog(&self, hooks: &dyn EngineHooks) -> String {
+        let version = hooks.catalog_version();
         let mut slot = self.skill_catalog.lock().unwrap();
-        if let Some(c) = slot.as_ref() {
-            return c.clone();
+        if let Some((v, c)) = slot.as_ref() {
+            if *v == version {
+                return c.clone();
+            }
         }
         let catalog = hooks.skill_catalog();
         // JS hanya meng-cache katalog non-kosong; string placeholder
         // "(Belum ada skill tersimpan.)" ikut ter-cache karena truthy.
-        *slot = Some(catalog.clone());
+        *slot = Some((version, catalog.clone()));
         catalog
     }
 
     fn library_summary(&self, hooks: &dyn EngineHooks) -> String {
+        let version = hooks.catalog_version();
         let mut slot = self.library_summary.lock().unwrap();
-        if let Some(c) = slot.as_ref() {
-            return c.clone();
+        if let Some((v, c)) = slot.as_ref() {
+            if *v == version {
+                return c.clone();
+            }
         }
         let summary = hooks.library_summary();
-        *slot = Some(summary.clone());
+        *slot = Some((version, summary.clone()));
         summary
     }
 
@@ -461,7 +467,8 @@ impl SystemPromptCache {
             .clone()
             .unwrap_or_else(|| picked.path.clone());
 
-        if let Some(hit) = self.prompts.lock().unwrap().get(&effective_agent_path) {
+        let cache_key = (effective_agent_path.clone(), hooks.catalog_version());
+        if let Some(hit) = self.prompts.lock().unwrap().get(&cache_key) {
             return hit.clone();
         }
         if picked.used_lite && cfg.agent_path_override.is_none() {
@@ -506,7 +513,7 @@ impl SystemPromptCache {
         self.prompts
             .lock()
             .unwrap()
-            .insert(effective_agent_path, prompt.clone());
+            .insert(cache_key, prompt.clone());
         prompt
     }
 }

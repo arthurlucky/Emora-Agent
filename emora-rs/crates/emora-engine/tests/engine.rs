@@ -101,10 +101,10 @@ fn err(status: u16, message: &str) -> Result<AiMessage, ProviderError> {
 struct EchoTool;
 
 impl Tool for EchoTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "echo_tool"
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Echo argumen"
     }
     fn schema(&self) -> Value {

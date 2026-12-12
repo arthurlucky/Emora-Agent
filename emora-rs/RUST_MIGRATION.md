@@ -1,6 +1,6 @@
 # EMORA → Rust: Rencana Konversi
 
-Status: **Fase 0–5 selesai** (fondasi + logika murni + tools inti + provider + chat engine + CLI/TUI). Branch: `rust-conversion`.
+Status: **Fase 0–6 selesai** (fondasi + logika murni + tools inti + provider + chat engine + CLI/TUI + plugin/skill/MCP). Branch: `rust-conversion`.
 Strategi: **incremental (strangler)** — Rust hidup berdampingan dengan Node.js di
 `emora-rs/`, modul diport satu per satu dengan test paritas, Node.js baru
 dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
@@ -161,8 +161,56 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
   status gateway hanya baca konfigurasi (validasi live Fase 7);
   /doctor TUI ringkas; code block markdown tanpa syntax highlight;
   EMORA_STREAM repl tidak diport (ask penuh selalu).
-- [ ] **Fase 6 — Plugin/skill/MCP.** Skill registry, plugin manager +
-  hooks (SessionStart/UserPromptSubmit/PreToolUse/PostToolUse), MCP client.
+- [x] **Fase 6 — Plugin/skill/MCP.** Crate baru `emora-extensions`
+  (skill registry, plugin manager + hooks runner + sidecar Node, MCP
+  client/server, knowledge library + validator Tavily, obsidian,
+  records vault, artifacts, pattern tracker, auto-skill evaluator,
+  evolver, community hub client, implementasi `EngineHooks`, builder
+  bersama `build_registry`/`build_hooks` untuk CLI+TUI; trait `Tool`
+  name/description jadi `&str` untuk tool dinamis). Hidup: CLI
+  skills/plugin/mcp/kl/obsidian/records/install:*/publish:*/community,
+  slash TUI /skills(+toggle)/plugin/records/artifact/learn/evolve +
+  fallthrough skill ke ask() + autocomplete skill, tool skill_factory/
+  read_skill/knowledge_library/obsidian_vault/artifact/emora_hub +
+  tool plugin (sidecar) & MCP (stdio/Streamable HTTP/SSE client),
+  `mcp serve` stdio+SSE. Tetap stub: gateway/bot/send (Fase 7),
+  --web/webui (Fase 8). Total 228 test Rust lulus (41 baru, semua
+  offline: fixture tempdir, mock HTTP lokal, mock MCP stdio python,
+  sidecar Node asli, vault format JS dua arah via Node crypto),
+  clippy bersih, smoke binary temp root (skills/plugin/mcp/kl/
+  obsidian/records). Model eksekusi plugin: entry JS legacy jalan di
+  sidecar Node persisten per plugin (shim .mjs embed, JSON-lines
+  list_tools/call_tool, timeout+kill) HANYA bila plugin trusted dan
+  node ada; hooks shell subprocess persis JS hanya untuk plugin
+  trusted. Divergensi/perbaikan bug JS: basis path root_dir bukan cwd
+  (artifacts tetap workspace_dir/.emora_artifacts); `skills/` ikut
+  discan builtin (dedup, skill/ menang) dan /learn menulis ke skill/;
+  sidecar trusted-only (JS mengeksekusi entry tanpa izin termasuk saat
+  plugin list — list Rust tidak mengeksekusi entry belum trusted);
+  kunci state tambahan `"__plugin__:<id>": "disabled"`; penghapusan
+  hardcoded plugins/ponytail tidak diport; MCP inputSchema utuh (JS
+  zod lossy), SSE client diimplementasi (JS tidak pernah bridge),
+  `mcp serve` diperbaiki (initialize/ping/tools nyata, header stderr,
+  -32601/-32700); library catalog korup di-rebuild, relPath/read
+  prefix/traversal diperbaiki component-wise, validator confidence
+  tanpa *100 berlebih dan tanpa Tavily canWrite=true; obsidian
+  safeResolve component-wise; records reset + auto-record exit TUI
+  hidup (JS mati karena bug import), non-TTY via EMORA_RECORDS_KEY;
+  artifact sesi dari ToolContext (JS global) dan nama kanonik
+  `artifact`; evaluator script run.sh.disabled non-executable (JS
+  chmod 755) dan tidak menimpa skill non-auto-evaluator; evolver
+  audit jujur tanpa klaim patch fiktif; hub install:tool memasang
+  plugin (bukan edit core/tools.js), install:skill membuat meta.json,
+  base URL konsisten, api_key dari config bukan argumen LLM; error
+  CLI nyata exit FAILURE; HTTP sinkron di thread/runtime sendiri,
+  ZIP (store+inflate, central directory, anti zip-slip) dan
+  PBKDF2-HMAC-SHA256 implementasi sendiri (crate zip/pbkdf2 tidak ada
+  di cache lokal); LLM ekstensi hanya dibangun bila provider
+  terkonfigurasi (tanpa itu tidak ada panggilan ollama localhost
+  diam-diam). Belum terverifikasi: hub/Tavily/provider live, MCP
+  server pihak ketiga sungguhan, obsidian MCP mode live, plugin
+  pihak ketiga kompleks (zod schema kompleks best-effort), TUI
+  interaktif penuh untuk slash baru.
 - [ ] **Fase 7 — Gateway.** Telegram → Discord → Matrix → Slack →
   WhatsApp (keputusan sidecar vs native di sini). Cron scheduler.
 - [ ] **Fase 8 — Web UI.** Server axum + SSE, frontend React lama.

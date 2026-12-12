@@ -54,15 +54,47 @@ impl AppContext {
             .unwrap_or_else(|| self.root.join("memory"))
     }
 
+    pub fn extensions(&self, env: &Env) -> emora_extensions::Extensions {
+        let mut vars: HashMap<String, String> = std::env::vars().collect();
+        let cfg = self.config();
+        for key in cfg.keys() {
+            if let Some(v) = cfg.get_raw(&key) {
+                vars.insert(key, v);
+            }
+        }
+        // Env snapshot menang (termasuk extra/profile).
+        for key in [
+            "KL_VAULT",
+            "KL_VAULT_PATH",
+            "OBSIDIAN_VAULT_PATH",
+            "OBSIDIAN_MODE",
+            "OBSIDIAN_API_KEY",
+            "TAVILY_API_KEY",
+            "TAVILY_BASE_URL",
+            "EMORA_HUB",
+            "EMORA_HUB_API_KEY",
+            "EMORA_RECORDS_KEY",
+            "MODEL_PROVIDER",
+            "MODEL_NAME",
+            "MODEL_URL",
+        ] {
+            if let Some(v) = env.get(key) {
+                vars.insert(key.to_string(), v.to_string());
+            }
+        }
+        emora_extensions::Extensions::new(self.root.clone(), vars)
+    }
+
     pub fn tool_registry(&self) -> ToolRegistry {
-        filtered_registry(&self.root)
+        let env = self.env_snapshot(&[]);
+        emora_extensions::build_registry(&self.extensions(&env))
     }
 
     pub fn tool_definitions(registry: &ToolRegistry) -> Vec<ToolDefinition> {
         registry
             .names()
             .into_iter()
-            .filter_map(|name| registry.get(name))
+            .filter_map(|name| registry.get(&name))
             .map(|t| ToolDefinition::new(t.name(), t.description(), t.schema()))
             .collect()
     }
@@ -70,7 +102,8 @@ impl AppContext {
     /// Bangun engine siap chat: create_llm + tools + failover dari env.
     /// Error provider diteruskan apa adanya (pesan JS-ish dari Fase 3).
     pub fn build_engine(&self, env: &Env, session_id: &str) -> Result<ChatEngine, String> {
-        let registry = Arc::new(self.tool_registry());
+        let ext = self.extensions(env);
+        let registry = Arc::new(emora_extensions::build_registry(&ext));
         let definitions = Self::tool_definitions(&registry);
         let llm = create_llm(env, definitions.clone(), None, &CreateOptions::default())
             .map_err(|e| e.message)?;
@@ -78,7 +111,9 @@ impl AppContext {
         cfg.memory_dir = self.memory_dir(env);
         let mut tool_ctx = ToolContext::new(self.root.clone());
         tool_ctx.session_id = session_id.to_string();
-        let engine = ChatEngine::new(cfg, Arc::new(llm), registry, tool_ctx)
+        let llm_arc: Arc<dyn emora_engine::ChatLlm> = Arc::new(llm);
+        let engine = ChatEngine::new(cfg, llm_arc.clone(), registry, tool_ctx)
+            .with_hooks(emora_extensions::build_hooks_with_llm(&ext, llm_arc))
             .with_failover(failover_llms_from_env(env, definitions));
         Ok(engine)
     }
@@ -182,28 +217,11 @@ pub fn remember_trusted_workspace(cwd: &Path) {
     }
 }
 
-/// Registry builtin terfilter grup toolset aktif.
+/// Registry bersama Fase 6 (builtin terfilter + ekstensi).
+/// Nama lama dipertahankan untuk pemanggil/test Fase 5.
 pub fn filtered_registry(root: &Path) -> ToolRegistry {
-    let active = emora_core::toolset::active_tool_names(root);
-    let mut reg = ToolRegistry::new();
-    macro_rules! add {
-        ($name:literal, $tool:expr) => {
-            if active.contains($name) {
-                reg.register(Box::new($tool));
-            }
-        };
-    }
-    add!("read_file", emora_tools::file_tools::ReadFile);
-    add!("write_file", emora_tools::file_tools::WriteFile);
-    add!("list_files", emora_tools::file_tools::ListFiles);
-    add!("datetime", emora_tools::datetime::Datetime);
-    add!("todo_write", emora_tools::todo::TodoWrite);
-    add!("bash", emora_tools::bash::Bash);
-    add!("search_text", emora_tools::search::SearchText);
-    add!("patch", emora_tools::patch::Patch);
-    add!("undo", emora_tools::undo::Undo);
-    add!("redo", emora_tools::undo::Redo);
-    reg
+    let ctx = AppContext::new(root.to_path_buf());
+    ctx.tool_registry()
 }
 
 #[cfg(test)]

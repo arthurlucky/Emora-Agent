@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use emora_cli::args::{is_no_trust_command, parse_args, stub_message, Command};
-use emora_cli::commands;
 use emora_cli::help::help_text;
 use emora_cli::model_cmd::cmd_model;
 use emora_cli::repl::{run_oneshot, run_repl};
@@ -14,6 +13,7 @@ use emora_cli::runtime::{
 };
 use emora_cli::select::{confirm, error_line};
 use emora_cli::setup::run_setup_menu;
+use emora_cli::{commands, ext_commands};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -141,6 +141,17 @@ async fn main() -> ExitCode {
         Command::Swarm(args) => commands::cmd_swarm(&ctx, &args).await,
         Command::Doctor => commands::cmd_doctor(&ctx).await,
         Command::Migrate => commands::cmd_migrate(&ctx),
+        Command::Skills(args) => ext_commands::cmd_skills(&ctx, &args),
+        Command::Plugin(args) => ext_commands::cmd_plugin(&ctx, &args),
+        Command::Mcp(args) => ext_commands::cmd_mcp(&ctx, &args),
+        Command::Kl(args) => ext_commands::cmd_kl(&ctx, &args),
+        Command::Obsidian(args) => ext_commands::cmd_obsidian(&ctx, &args),
+        Command::Records(args) => ext_commands::cmd_records(&ctx, &args),
+        Command::InstallSkill(args) => ext_commands::cmd_install(&ctx, "skill", &args),
+        Command::InstallTool(args) => ext_commands::cmd_install(&ctx, "tool", &args),
+        Command::PublishSkill(args) => ext_commands::cmd_publish(&ctx, "skill", &args),
+        Command::PublishTool(args) => ext_commands::cmd_publish(&ctx, "tool", &args),
+        Command::Community(args) => ext_commands::cmd_community(&ctx, &args),
         Command::Stub(stub) => {
             eprintln!("{}", stub_message(stub));
             ExitCode::FAILURE

@@ -30,14 +30,8 @@ pub fn parse_slash(raw: &str) -> Option<SlashCommand> {
 /// Perintah yang backend-nya fase berikutnya → notice stub jujur.
 pub fn stub_phase(name: &str) -> Option<(u8, &'static str)> {
     Some(match name {
-        "skills" => (6, "skill manager (skill registry)"),
-        "plugin" | "plugins" => (6, "plugin manager + hooks"),
         "gateway" => (7, "gateway messaging"),
         "bot" => (7, "bot registry/gateway"),
-        "records" => (6, "vault kepribadian terenkripsi"),
-        "artifact" | "artifacts" => (6, "artifact manager"),
-        "learn" => (6, "skill authoring dari sesi"),
-        "evolve" => (6, "self-evolution"),
         _ => return None,
     })
 }
@@ -72,7 +66,13 @@ pub const HELP_TEXT: &str = "Perintah utama yang tersedia:
   /doctor          diagnosa sistem (ringkas; penuh: emora doctor)
   /refresh         restart TUI resume sesi ini
   /exit            keluar
-Belum diport (Fase 6/7): /skills /plugin /gateway /bot /records /artifact /learn /evolve";
+  /skills [toggle <nama>] daftar & toggle skill
+  /plugin list|disable|enable|reload
+  /records status     status records vault
+  /artifact list|get|history|export|delete
+  /learn <nama>       buat skill dari transkrip sesi
+  /evolve             audit mandiri
+Belum diport (Fase 7): /gateway /bot";
 
 #[cfg(test)]
 mod tests {
@@ -88,7 +88,8 @@ mod tests {
         assert!(parse_slash("halo").is_none());
         assert!(parse_slash("/").is_none());
         assert!(stub_notice("gateway").unwrap().contains("Fase 7"));
-        assert!(stub_notice("skills").unwrap().contains("Fase 6"));
+        assert!(stub_notice("skills").is_none());
+        assert!(stub_notice("plugin").is_none());
         assert!(stub_notice("help").is_none());
         assert!(HELP_TEXT.contains("/swarm"));
     }

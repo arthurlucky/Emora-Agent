@@ -15,6 +15,7 @@ emora-core = { path = "../emora-core" }
 emora-tools = { path = "../emora-tools" }
 emora-provider = { path = "../emora-provider" }
 emora-engine = { path = "../emora-engine" }
+emora-extensions = { path = "../emora-extensions" }
 emora-tui = { path = "../emora-tui" }
 serde_json = { workspace = true }
 chrono = { workspace = true }

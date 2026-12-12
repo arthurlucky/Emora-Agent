@@ -491,11 +491,20 @@ pub async fn run_setup_menu(ctx: &AppContext) -> ExitCode {
                 7,
                 "Telegram/WhatsApp/Discord/Slack/Matrix",
             ),
-            "obsidian" => stub_section("OBSIDIAN", 6, "vault Obsidian via MCP/knowledge library"),
-            "mcp" => stub_section("MCP SERVERS", 6, "Model Context Protocol"),
-            "plugins" => stub_section("PLUGIN MANAGER", 6, "plugin + hooks"),
+            "obsidian" => {
+                let _ = crate::ext_commands::cmd_obsidian(ctx, &["setup".to_string()]);
+            }
+            "mcp" => {
+                let _ = crate::ext_commands::cmd_mcp(ctx, &["list".to_string()]);
+                let _ = crate::ext_commands::cmd_mcp(ctx, &["add".to_string()]);
+            }
+            "plugins" => {
+                let _ = crate::ext_commands::cmd_plugin(ctx, &["list".to_string()]);
+            }
             "webui" => stub_section("WEB UI", 8, "panel kontrol browser"),
-            "records" => stub_section("EMORA RECORDS VAULT", 6, "vault kepribadian terenkripsi"),
+            "records" => {
+                let _ = crate::ext_commands::cmd_records(ctx, &["setup".to_string()]);
+            }
             "toolset" => setup_toolset(ctx),
             "advanced" => setup_advanced(ctx),
             "tavily" => setup_tavily(ctx),
