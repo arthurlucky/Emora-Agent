@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/emora-core", "crates/emora-cli"]
+
+[workspace.package]
+version = "1.2.0"
+edition = "2021"
+license = "MIT"
+authors = ["arthurlucky"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
