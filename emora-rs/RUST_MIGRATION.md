@@ -1,6 +1,6 @@
 # EMORA → Rust: Rencana Konversi
 
-Status: **Fase 0–6 selesai** (fondasi + logika murni + tools inti + provider + chat engine + CLI/TUI + plugin/skill/MCP). Branch: `rust-conversion`.
+Status: **Fase 0–7 selesai** (fondasi + logika murni + tools inti + provider + chat engine + CLI/TUI + plugin/skill/MCP + gateway). Branch: `rust-conversion`.
 Strategi: **incremental (strangler)** — Rust hidup berdampingan dengan Node.js di
 `emora-rs/`, modul diport satu per satu dengan test paritas, Node.js baru
 dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
@@ -35,12 +35,12 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
 | `js-yaml`, `dotenv` | `serde_yaml`, parser sendiri | ✅ selesai di Fase 0 |
 | Ink + React (TUI) | `ratatui` + `crossterm` | Rewrite UI, state reducer dipertahankan konsepnya |
 | Express + cors + multer | `axum` + `tower-http` | Frontend React dipertahankan, disajikan statis |
-| Telegraf | `teloxide` | |
-| discord.js | `serenity` | |
-| @slack/bolt | Socket Mode via `tokio-tungstenite` | Tidak ada SDK Slack Rust resmi yang matang |
-| matrix-js-sdk | `matrix-sdk` (matrix-rust-sdk) | |
-| **Baileys (WhatsApp)** | **belum ada padanan matang** | Risiko terbesar. Opsi: (a) WhatsApp tetap Node.js sidecar yang dipanggil binary Rust, (b) evaluasi crate WhatsApp Rust yang ada saat fase gateway tiba. Keputusan diambil di Fase 7, bukan sekarang |
-| `node-cron` | `tokio-cron-scheduler` | |
+| Telegraf | Bot API manual via `reqwest` | Long polling `getUpdates`; tanpa teloxide agar perilaku JS (formatter, approval, file, grup) terkendali penuh |
+| discord.js | Gateway websocket manual (`tokio-tungstenite`) + REST `reqwest` | Identify/heartbeat/resume/reconnect; intents sama persis 37377 |
+| @slack/bolt | Socket Mode manual via `tokio-tungstenite` + REST `reqwest` | `apps.connections.open`, ack envelope, `chat.postMessage`, approval Block Kit |
+| matrix-js-sdk | Client-Server API manual via `reqwest` | Sync long-poll + kirim `m.text`; tanpa E2EE/typing/join otomatis, sama seperti JS |
+| **Baileys (WhatsApp)** | **sidecar Node persisten** (`whatsapp_shim.mjs` embed, JSON-lines) | Keputusan Fase 7: Baileys belum punya padanan Rust matang. Koneksi WA tetap Node + `@whiskeysockets/baileys` dari `node_modules` user; handler/allowlist/command/group/media logic di Rust. Tanpa Node/Baileys channel WhatsApp error jelas, channel lain tetap jalan |
+| `node-cron` | evaluator cron sendiri + tick Tokio 1 detik | Format store `gateway/cron/jobs.json` persis JS; waktu lokal, tanpa catch-up |
 | MCP client | `rmcp` (SDK resmi Rust) | stdio + Streamable HTTP |
 | chalk/ora/boxen/figlet | `color-eyre`/`indicatif` seperlunya | Kosmetik, terakhir |
 | adm-zip/archiver | `zip` | |
@@ -211,14 +211,71 @@ dimatikan setelah penggantinya terbukti. Bukan big-bang rewrite.
   server pihak ketiga sungguhan, obsidian MCP mode live, plugin
   pihak ketiga kompleks (zod schema kompleks best-effort), TUI
   interaktif penuh untuk slash baru.
-- [ ] **Fase 7 — Gateway.** Telegram → Discord → Matrix → Slack →
-  WhatsApp (keputusan sidecar vs native di sini). Cron scheduler.
+- [x] **Fase 7 — Gateway.** Crate baru `emora-gateway` (config YAML
+  `gateway/config.yml` + migrasi legacy JSON/env, session-map per
+  channel, turn/approval state, hub antar-channel, manager
+  start/stop/status/start-all, daemon PID/TUI lock + service
+  systemd-user/launchd/schtasks, handler bersama gateway/core command
+  + routing ke `emora-engine ask()` dengan tools/hooks CLI/TUI,
+  formatter per channel, group command/manager, cron store/scheduler/
+  commands, bot registry/mesh). Transport manual di atas
+  `reqwest` + `tokio-tungstenite`, bukan SDK besar: Telegram Bot API
+  long polling (allowlist, `/cmd@botname`, typing, approval inline
+  keyboard, file masuk/keluar, grup); Discord gateway websocket
+  (identify intents 37377/heartbeat/resume/reconnect, MESSAGE_CREATE,
+  typing, progress edit, reply chunk 1900, approval button);
+  Matrix Client-Server sync loop + kirim `m.text` chunk 3000 +
+  approval teks; Slack Socket Mode (`apps.connections.open`, ack
+  envelope, event/interactive, `chat.postMessage` top-level chunk
+  3000, approval Block Kit). **WhatsApp = sidecar Node Baileys**:
+  shim `.mjs` di-embed dan ditulis ke `<root>/.emora/`, protokol
+  JSON-lines dua arah (pesan masuk, kirim teks/dokumen, presence,
+  group metadata/participants, delete, download media, LID, pairing
+  code, status koneksi), auth `<root>/session`, lock `wa.lock`,
+  reconnect/401/403/428 mengikuti jalur aktif JS; syarat runtime
+  terang-terangan: Node.js + `npm install` (`@whiskeysockets/baileys`)
+  di folder EMORA — bila tidak ada, start WhatsApp gagal dengan error
+  jelas (fatal awal sidecar dijadikan error start) dan channel lain
+  tetap jalan. Stub yang hidup: CLI `gateway` (status/setup/start/
+  stop/run/users/cron/service), `bot` (list/add/rm/run/delegate),
+  `send` one-shot Telegram/Discord/WhatsApp, `swarm start`, slash TUI
+  `/gateway` + `/bot`, tool `group_manager`/`scheduler`/`bot_mesh`,
+  dan bash `sendFile` ke Telegram/WhatsApp lewat hub sesi channel.
+  Total 261 test Rust lulus (33 baru gateway: 19 unit + 14 integrasi
+  offline — mock HTTP lokal Telegram/Matrix/Slack/Discord REST, mock
+  websocket Discord/Slack, manager Telegram polling + cron,
+  handler approval yes/no, fake WhatsApp sidecar + missing-Baileys,
+  `send` one-shot, gateway tools), `cargo fmt --all`, clippy
+  `--all-targets` 0 warning. Smoke binary temp root: `gateway status`,
+  `gateway cron list`, `bot list`, `gateway users` exit 0; `send halo`
+  tanpa config exit 1 dengan error jelas; `send` tanpa pesan exit 1.
+  Divergensi/perbaikan bug JS: path state relatif root EMORA (bukan
+  cwd); balasan Telegram chunk 4096 dan WhatsApp chunk 4000 (JS gagal
+  >4096/tanpa chunk); allowlist numerik YAML match; grup Telegram
+  tidak selalu tertolak (chat atau user); approval lama ditolak
+  eksplisit dan `/yes`/`/no` memverifikasi pengirim turn aktif;
+  group command + `sendFile` WhatsApp benar-benar terhubung (JS
+  mengimpor modul orphan/fungsi tak ter-export); `emora send
+  --to=whatsapp` memakai auth dir gateway dan tidak logout (JS
+  menginvalidasi sesi); cron bahasa natural ikut terjadwal, list
+  difilter platform+chat, delete/enable/disable/run mengecek
+  kepemilikan, nama job default anti-tabrakan, range cron divalidasi
+  saat create; literal `\\n` Matrix/Slack jadi newline asli; initial
+  sync Matrix tidak diproses ulang; sesi WhatsApp persisten dan semua
+  pesan batch diproses; daemon menjalankan binary Rust sendiri
+  (`gateway run`), bukan `node bin/emora.js`. Belum terverifikasi:
+  semua channel live sungguhan (Telegram/Discord/Matrix/Slack/
+  WhatsApp pairing + kirim/terima nyata), provider LLM live lewat
+  gateway, service install di OS target, dan swarm container live —
+  test fase ini sengaja offline dengan token palsu. Stub tersisa:
+  `--web`/webui (Fase 8); Node masih dibutuhkan untuk WhatsApp
+  sidecar dan plugin JS trusted sampai keputusan packaging Fase 9.
 - [ ] **Fase 8 — Web UI.** Server axum + SSE, frontend React lama.
 - [ ] **Fase 9 — Packaging.** GitHub Actions build matrix
   (Linux/macOS/Windows + aarch64 untuk Termux), installer baru,
   Node.js dihapus dari repo.
 
-## Cara menjalankan (Fase 0)
+## Cara menjalankan (Fase 7)
 
 ```bash
 cd emora-rs
@@ -227,4 +284,6 @@ cargo run -p emora-cli -- --help
 cargo run -p emora-cli -- status --root ..
 cargo run -p emora-cli -- repl --root ..
 cargo run -p emora-cli -- --root ..   # TUI (butuh TTY)
+cargo run -p emora-cli -- gateway status --root ..
+cargo run -p emora-cli -- bot list --root ..
 ```

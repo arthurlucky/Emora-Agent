@@ -4,8 +4,8 @@
 //! wizard, model (profile/set/selector), config, toolset, backends,
 //! status, doctor, migrate, swarm create/list/stop/mesh.
 //! Fase 6 nyata: skills/plugin/mcp/kl/obsidian/community/records
-//! (ext_commands). Stub jujur: gateway/bot/send (7), --web/webui
-//! (8), swarm start (7).
+//! (ext_commands). Fase 7 nyata: gateway/bot/send + swarm start
+//! (gateway_commands, crate emora-gateway). Stub jujur: --web/webui (8).
 //! Lihat `args::STUBS` + RUST_MIGRATION.md.
 //!
 //! Divergensi: `--root DIR` tambahan Rust; config ditulis ke
@@ -15,6 +15,7 @@
 pub mod args;
 pub mod commands;
 pub mod ext_commands;
+pub mod gateway_commands;
 pub mod help;
 pub mod model_cmd;
 pub mod repl;

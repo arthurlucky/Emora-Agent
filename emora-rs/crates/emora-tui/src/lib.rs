@@ -4,8 +4,11 @@
 //! (slashCommands.js), setup wizard /setup (wizard.js), event loop +
 //! agent controller (index.js/App.js/agentController.js).
 //!
-//! Fase 6: /skills /plugin /records /artifact /learn /evolve nyata;
-//! /gateway /bot stub Fase 7. /doctor ringkas (penuh: `emora doctor`).
+//! Fase 6: /skills /plugin /records /artifact /learn /evolve nyata.
+//! Fase 7: /gateway /bot nyata di atas crate emora-gateway; gateway
+//! yang dimulai dari TUI memakai hub yang sama dengan tool chat
+//! (group_manager/scheduler/bot_mesh + bash sendFile).
+//! /doctor ringkas (penuh: `emora doctor`).
 
 pub mod app;
 pub mod keys;

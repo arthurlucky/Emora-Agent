@@ -4,12 +4,12 @@
 //!
 //! Divergensi tercatat:
 //! - status: gateway Telegram/WhatsApp hanya dibaca konfigurasinya
-//!   (validasi live = Fase 7); Ollama dicek live seperti JS.
+//!   gateway dibaca konfigurasinya; Ollama dicek live seperti JS.
 //! - doctor: tidak menjalankan test suite Node (diganti cek registry
 //!   tool Rust + validasi config); auto-repair folder + .env default
 //!   Ollama seperti JS bila config.yml dan .env sama-sama tidak ada.
-//! - swarm start = stub Fase 7 (menjalankan gateway); create/list/stop
-//!   nyata (filesystem + pid), mesh = tambahan Rust dari engine Fase 4.
+//! - swarm start menjalankan gateway daemon container (Fase 7);
+//!   mesh = tambahan Rust dari engine Fase 4.
 
 use std::fs;
 use std::path::Path;
@@ -98,7 +98,11 @@ pub async fn cmd_status(ctx: &AppContext) -> ExitCode {
     let tg_enabled = env.get("TELEGRAM_GATEWAY") == Some("true");
     let tg_token = env.get("TELEGRAM_TOKEN_BOT").is_some();
     if tg_enabled && tg_token {
-        row("Telegram", "Dikonfigurasi (validasi live: Fase 7)", "warn");
+        row(
+            "Telegram",
+            "Dikonfigurasi (cek: emora gateway status)",
+            "warn",
+        );
     } else {
         row("Telegram", "Nonaktif", "off");
     }
@@ -1010,13 +1014,87 @@ pub async fn cmd_swarm(ctx: &AppContext, args: &[String]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("start") => {
-            // Menjalankan gateway di container = Fase 7.
-            let stub = crate::args::stub_for("gateway").unwrap();
-            eprintln!(
-                "  ✗ 'emora swarm start' menjalankan gateway container — {}",
-                crate::args::stub_message(stub).trim_start_matches("  ✗ ")
-            );
-            ExitCode::FAILURE
+            // Gateway daemon terisolasi per container (swarm/manager.js):
+            // spawn binary ini `gateway run` detached dengan env container.
+            let Some(id) = id else {
+                error_line("Masukkan ID/Nama container.");
+                return ExitCode::FAILURE;
+            };
+            if !valid_container_id(id) {
+                error_line("ID container tidak valid (huruf/angka/-/_ saja).");
+                return ExitCode::FAILURE;
+            }
+            let dir = containers_dir(&ctx.root).join(id);
+            if !dir.exists() {
+                error_line(&format!(
+                    "Container \"{id}\" tidak ditemukan. Buat dulu: emora swarm create {id}"
+                ));
+                return ExitCode::FAILURE;
+            }
+            let pid_file = dir.join("gateway.pid");
+            if let Ok(raw) = fs::read_to_string(&pid_file) {
+                if let Ok(pid) = raw.trim().parse::<i32>() {
+                    if pid_alive(pid) {
+                        error_line("Container is already running");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            println!("  Memulai container {id}...");
+            let container_cfg: serde_json::Value = fs::read_to_string(dir.join("config.json"))
+                .ok()
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+                .unwrap_or_else(|| serde_json::json!({}));
+            let exe =
+                std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("emora-rs"));
+            let out_log = fs::File::create(dir.join("out.log")).ok();
+            let err_log = fs::File::create(dir.join("err.log")).ok();
+            let mut cmd = std::process::Command::new(exe);
+            cmd.args(["gateway", "run", "--root"])
+                .arg(&ctx.root)
+                .current_dir(&ctx.root)
+                .env("NAME", format!("Emora-{id}"))
+                .env("EMORA_MEMORY_DIR", dir.join("memory"))
+                .env("EMORA_GATEWAY_CONFIG", dir.join("gateway/config.yml"))
+                .env("EMORA_AGENT_PATH", dir.join("AGENT.md"))
+                .env("EMORA_SOUL_PATH", dir.join("SOUL.md"))
+                .env("EMORA_CRON_FILE", dir.join("jobs.json"))
+                .env("EMORA_PID_FILE", &pid_file)
+                .env("EMORA_TUI_LOCK_FILE", dir.join(".tui-gateway.lock"))
+                .stdin(std::process::Stdio::null());
+            for (cfg_key, env_key) in [
+                ("model_provider", "MODEL_PROVIDER"),
+                ("model_name", "MODEL_NAME"),
+                ("model_url", "MODEL_URL"),
+                ("model_api", "MODEL_API"),
+            ] {
+                if let Some(v) = container_cfg.get(cfg_key).and_then(|v| v.as_str()) {
+                    cmd.env(env_key, v);
+                }
+            }
+            if let Some(out) = out_log {
+                cmd.stdout(out);
+            }
+            if let Some(err) = err_log {
+                cmd.stderr(err);
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                cmd.process_group(0);
+            }
+            match cmd.spawn() {
+                Ok(child) => {
+                    let pid = child.id();
+                    let _ = fs::write(&pid_file, pid.to_string());
+                    success_line(&format!("Container berjalan di background (PID: {pid})"));
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    error_line(&format!("Gagal: {e}"));
+                    ExitCode::FAILURE
+                }
+            }
         }
         Some("stop") => {
             let Some(id) = id else {
@@ -1076,7 +1154,7 @@ pub async fn cmd_swarm(ctx: &AppContext, args: &[String]) -> ExitCode {
         _ => {
             println!("Usage:");
             println!("  emora swarm create <id>   Buat agen/container baru");
-            println!("  emora swarm start <id>    Jalankan container (Gateway) [Fase 7]");
+            println!("  emora swarm start <id>    Jalankan container (Gateway)");
             println!("  emora swarm stop <id>     Hentikan container");
             println!("  emora swarm list          Lihat daftar container");
             println!("  emora swarm mesh \"<tugas>\"  Swarm mesh 3 agen paralel");

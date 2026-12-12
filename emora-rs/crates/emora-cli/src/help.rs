@@ -92,16 +92,16 @@ pub fn help_text(version: &str) -> String {
             &[
                 (
                     "emora gateway ...",
-                    "Jalankan gateway messaging (Telegram, WA, dll) [Fase 7]",
+                    "Jalankan gateway messaging (Telegram, WA, Discord, Slack, Matrix)",
                 ),
-                ("emora bot ...", "Kelola fitur bot [Fase 7]"),
+                ("emora bot ...", "Kelola fitur bot (list/add/rm/run)"),
                 (
                     "emora send \"<msg>\"",
-                    "Kirim pesan one-shot ke webhook/platform [Fase 7]",
+                    "Kirim pesan one-shot ke platform gateway",
                 ),
                 (
                     "emora swarm ...",
-                    "Container subagent persistent (create/list/stop; start Fase 7)",
+                    "Container subagent persistent (create/list/start/stop)",
                 ),
                 (
                     "emora swarm mesh \"<tugas>\"",
@@ -133,7 +133,7 @@ pub fn help_text(version: &str) -> String {
         }
         out.push_str("  │\n");
     }
-    out.push_str("  │  SEND EXAMPLES [Fase 7]\n");
+    out.push_str("  │  SEND EXAMPLES\n");
     out.push_str(&format!("  │  {}\n", "─".repeat(60)));
     for (ex, desc) in [
         (
@@ -174,7 +174,7 @@ mod tests {
             assert!(h.contains(g), "{g}");
         }
         assert!(h.contains("emora run"));
-        assert!(h.contains("Fase 7"));
+        assert!(h.contains("Fase 8"));
         assert!(h.contains("--root"));
     }
 }

@@ -13,7 +13,7 @@ use emora_cli::runtime::{
 };
 use emora_cli::select::{confirm, error_line};
 use emora_cli::setup::run_setup_menu;
-use emora_cli::{commands, ext_commands};
+use emora_cli::{commands, ext_commands, gateway_commands};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -152,6 +152,9 @@ async fn main() -> ExitCode {
         Command::PublishSkill(args) => ext_commands::cmd_publish(&ctx, "skill", &args),
         Command::PublishTool(args) => ext_commands::cmd_publish(&ctx, "tool", &args),
         Command::Community(args) => ext_commands::cmd_community(&ctx, &args),
+        Command::Gateway(args) => gateway_commands::cmd_gateway(&ctx, &args).await,
+        Command::Bot(args) => gateway_commands::cmd_bot(&ctx, &args).await,
+        Command::Send(args) => gateway_commands::cmd_send(&ctx, &args).await,
         Command::Stub(stub) => {
             eprintln!("{}", stub_message(stub));
             ExitCode::FAILURE

@@ -22,21 +22,6 @@ pub struct Stub {
 
 pub const STUBS: &[Stub] = &[
     Stub {
-        command: "gateway",
-        phase: 7,
-        what: "gateway messaging (Telegram/WhatsApp/Discord/Slack/Matrix + cron)",
-    },
-    Stub {
-        command: "bot",
-        phase: 7,
-        what: "kelola fitur bot gateway",
-    },
-    Stub {
-        command: "send",
-        phase: 7,
-        what: "kirim pesan one-shot ke platform gateway",
-    },
-    Stub {
         command: "--web",
         phase: 8,
         what: "Web UI (server axum + dashboard browser)",
@@ -88,6 +73,9 @@ pub enum Command {
     PublishSkill(Vec<String>),
     PublishTool(Vec<String>),
     Community(Vec<String>),
+    Gateway(Vec<String>),
+    Bot(Vec<String>),
+    Send(Vec<String>),
     Stub(&'static Stub),
     Unknown(String),
 }
@@ -186,6 +174,9 @@ pub fn parse_args(argv: &[String], env_repl: bool) -> Result<ParsedArgs, String>
         Some("publish:skill") => Command::PublishSkill(rest),
         Some("publish:tool") => Command::PublishTool(rest),
         Some("community") => Command::Community(rest),
+        Some("gateway") => Command::Gateway(rest),
+        Some("bot") => Command::Bot(rest),
+        Some("send") => Command::Send(rest),
         Some(other) => match stub_for(other) {
             Some(stub) => Command::Stub(stub),
             None => Command::Unknown(other.to_string()),
@@ -255,10 +246,12 @@ mod tests {
     #[test]
     fn stubs_have_phases() {
         let p = |a: &[&str]| parse_args(&argv(a), false).unwrap().command;
-        match p(&["gateway", "run"]) {
-            Command::Stub(s) => assert_eq!(s.phase, 7),
-            other => panic!("{other:?}"),
-        }
+        assert_eq!(p(&["gateway", "run"]), Command::Gateway(vec!["run".into()]));
+        assert_eq!(p(&["bot", "list"]), Command::Bot(vec!["list".into()]));
+        assert_eq!(
+            p(&["send", "--to=telegram", "halo"]),
+            Command::Send(vec!["--to=telegram".into(), "halo".into()])
+        );
         match p(&["--web"]) {
             Command::Stub(s) => assert_eq!(s.phase, 8),
             other => panic!("{other:?}"),
@@ -272,8 +265,8 @@ mod tests {
             p(&["install:skill", "@u/n", "--yes"]),
             Command::InstallSkill(vec!["@u/n".into(), "--yes".into()])
         );
-        let msg = stub_message(stub_for("send").unwrap());
-        assert!(msg.contains("belum diport ke Rust (Fase 7)"));
+        let msg = stub_message(stub_for("webui").unwrap());
+        assert!(msg.contains("belum diport ke Rust (Fase 8)"));
         assert!(msg.contains("pakai versi Node.js"));
     }
 

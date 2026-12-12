@@ -1,6 +1,6 @@
 //! Parsing slash command TUI — padanan entry `runSlashCommand`
 //! tui/slashCommands.js. Eksekusi ada di app.rs (butuh engine/sesi);
-//! di sini parsing murni + teks help + tabel stub fase berikutnya.
+//! di sini parsing murni + teks help.
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlashCommand {
@@ -24,21 +24,6 @@ pub fn parse_slash(raw: &str) -> Option<SlashCommand> {
         name,
         args,
         arg_str,
-    })
-}
-
-/// Perintah yang backend-nya fase berikutnya → notice stub jujur.
-pub fn stub_phase(name: &str) -> Option<(u8, &'static str)> {
-    Some(match name {
-        "gateway" => (7, "gateway messaging"),
-        "bot" => (7, "bot registry/gateway"),
-        _ => return None,
-    })
-}
-
-pub fn stub_notice(name: &str) -> Option<String> {
-    stub_phase(name).map(|(phase, what)| {
-        format!("ℹ /{name} ({what}) belum diport ke Rust (Fase {phase}), pakai versi Node.js.")
     })
 }
 
@@ -72,14 +57,15 @@ pub const HELP_TEXT: &str = "Perintah utama yang tersedia:
   /artifact list|get|history|export|delete
   /learn <nama>       buat skill dari transkrip sesi
   /evolve             audit mandiri
-Belum diport (Fase 7): /gateway /bot";
+  /gateway [status|start <platform>|stop <platform>]
+  /bot [list|run <bot_id> <tugas>]";
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn parse_and_stubs() {
+    fn parse_commands() {
         let c = parse_slash("/mode safe").unwrap();
         assert_eq!(c.name, "mode");
         assert_eq!(c.args, vec!["safe"]);
@@ -87,10 +73,14 @@ mod tests {
         assert_eq!(c.arg_str, "buatkan API auth");
         assert!(parse_slash("halo").is_none());
         assert!(parse_slash("/").is_none());
-        assert!(stub_notice("gateway").unwrap().contains("Fase 7"));
-        assert!(stub_notice("skills").is_none());
-        assert!(stub_notice("plugin").is_none());
-        assert!(stub_notice("help").is_none());
+        let c = parse_slash("/gateway start telegram").unwrap();
+        assert_eq!(c.name, "gateway");
+        assert_eq!(c.args, vec!["start", "telegram"]);
+        let c = parse_slash("/bot run devbot perbaiki bug").unwrap();
+        assert_eq!(c.name, "bot");
+        assert_eq!(c.arg_str, "run devbot perbaiki bug");
         assert!(HELP_TEXT.contains("/swarm"));
+        assert!(HELP_TEXT.contains("/gateway"));
+        assert!(HELP_TEXT.contains("/bot"));
     }
 }

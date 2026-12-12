@@ -27,8 +27,14 @@ use serde_json::Value;
 
 use emora_core::tool_manifest::canonical_name;
 
+/// Pengiriman file ke user chat (bash `sendFile`, Fase 7): gateway
+/// menyuntikkan callback ini; argumen (session_id, path absolut, caption),
+/// return string hasil seperti JS. Sinkron — implementasi gateway
+/// memblokir thread tool sambil menunggu pengiriman async selesai.
+pub type FileSender = Arc<dyn Fn(&str, &Path, Option<&str>) -> String + Send + Sync>;
+
 /// Shared execution context (the JS tools read these from cwd/env/globals).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ToolContext {
     /// EMORA install root; `.emora/` state (todos, undo, backends) lives here.
     pub root: PathBuf,
@@ -39,6 +45,21 @@ pub struct ToolContext {
     pub session_id: String,
     /// Currently running bash jobs (JS `activeBashJobs`, read by the TUI).
     pub bash_jobs: Arc<Mutex<HashMap<String, BashJob>>>,
+    /// Callback kirim file gateway (bash `sendFile`); `None` di luar
+    /// gateway (CLI/TUI) — sendFile melaporkan gateway tidak aktif.
+    pub file_sender: Option<FileSender>,
+}
+
+impl std::fmt::Debug for ToolContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToolContext")
+            .field("root", &self.root)
+            .field("workspace_dir", &self.workspace_dir)
+            .field("bounded_workspace", &self.bounded_workspace)
+            .field("session_id", &self.session_id)
+            .field("file_sender", &self.file_sender.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -67,6 +88,7 @@ impl ToolContext {
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "_default".to_string()),
             bash_jobs: Arc::new(Mutex::new(HashMap::new())),
+            file_sender: None,
         }
     }
 
@@ -78,6 +100,7 @@ impl ToolContext {
             bounded_workspace: None,
             session_id: "_default".to_string(),
             bash_jobs: Arc::new(Mutex::new(HashMap::new())),
+            file_sender: None,
         }
     }
 

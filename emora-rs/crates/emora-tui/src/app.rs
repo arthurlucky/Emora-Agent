@@ -5,8 +5,12 @@
 //!
 //! Fase 6: /skills /plugin /records /artifact /learn /evolve nyata,
 //! slash tak dikenal yang ter-resolve registry fallthrough ke ask().
+//! Fase 7: /gateway /bot nyata; engine TUI dan channel gateway berbagi
+//! hub yang sama sehingga group_manager/scheduler/bot_mesh dan bash
+//! sendFile terhubung ke sesi channel yang sedang berjalan.
 //! Divergensi: /doctor ringkas (penuh via `emora doctor`), /refresh
-//! spawn ulang binary ini, approval callback memblokir worker ask.
+//! spawn ulang binary ini, approval callback memblokir worker ask,
+//! status gateway ditampilkan sebagai notice (bukan view khusus).
 
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
@@ -31,6 +35,7 @@ use emora_engine::{
     run_swarm_mesh, set_mode, set_thinking, Approval, AskOptions, CancelToken, ChatConfig,
     ChatEngine, ChatEvent, DelegateParams, Mode, SessionStore, ThinkingMode,
 };
+use emora_gateway::{daemon, BotRegistry, EngineFactory, GatewayDeps, Hub, Manager};
 use emora_provider::{
     create_llm, detect_provider, fetch_custom_models, get_provider_meta, CreateOptions, Env,
     ToolDefinition,
@@ -39,7 +44,7 @@ use emora_tools::{ToolContext, ToolRegistry};
 
 use crate::keys::{map_key, Action};
 use crate::screen::draw;
-use crate::slash::{parse_slash, stub_notice, HELP_TEXT};
+use crate::slash::{parse_slash, HELP_TEXT};
 use crate::state::{AppState, HistoryItem, ModelPicker, Role, View};
 use crate::wizard::{model_choices_for, provider_choices, WizardState, WizardStep};
 
@@ -60,6 +65,12 @@ pub struct TuiApp {
     env_extra: Vec<(String, String)>,
     state: AppState,
     engine: Option<Arc<ChatEngine>>,
+    llm: Option<Arc<dyn emora_engine::ChatLlm>>,
+    registry: Option<Arc<ToolRegistry>>,
+    gateway_hub: Arc<Hub>,
+    gateway_factory: Option<EngineFactory>,
+    gateway_manager: Option<Arc<Manager>>,
+    gateway_lock_held: bool,
     cancel: Option<CancelToken>,
     events_tx: mpsc::UnboundedSender<AppEvent>,
     approval_reply: Option<std::sync::mpsc::Sender<Approval>>,
@@ -100,26 +111,97 @@ impl TuiApp {
             .collect();
     }
 
+    fn gateway_env_get(&self) -> emora_gateway::EnvGet {
+        let env = self.env();
+        Arc::new(move |key: &str| {
+            env.get(key)
+                .map(str::to_string)
+                .or_else(|| std::env::var(key).ok())
+        })
+    }
+
     fn build_engine(&mut self) -> Result<(), String> {
         let env = self.env();
         self.refresh_ext();
-        let registry = Arc::new(emora_extensions::build_registry(&self.ext));
+        let mut registry = emora_extensions::build_registry(&self.ext);
         let definitions = tool_definitions(&registry);
-        let llm = create_llm(&env, definitions.clone(), None, &CreateOptions::default())
+        let llm = create_llm(&env, definitions, None, &CreateOptions::default())
             .map_err(|e| e.message)?;
-        let mut cfg = ChatConfig::from_env(self.root.clone(), &env);
-        cfg.memory_dir = self.memory_dir(&env);
-        let mut tool_ctx = ToolContext::new(self.root.clone());
-        tool_ctx.session_id = self.state.session_id.clone();
         let llm_arc: Arc<dyn emora_engine::ChatLlm> = Arc::new(llm);
-        let engine = ChatEngine::new(cfg, llm_arc.clone(), registry, tool_ctx)
-            .with_hooks(emora_extensions::build_hooks_with_llm(&self.ext, llm_arc))
-            .with_failover(failover_llms_from_env(&env, definitions));
+
+        // Tool gateway membutuhkan GatewayDeps, sedangkan factory engine
+        // membutuhkan registry final. Sel factory memutus lingkaran itu:
+        // scheduler/background task memanggil factory setelah terisi.
+        let factory_cell: Arc<std::sync::Mutex<Option<EngineFactory>>> =
+            Arc::new(std::sync::Mutex::new(None));
+        let cell = factory_cell.clone();
+        let deps = Arc::new(GatewayDeps {
+            root: self.root.clone(),
+            memory_dir: self.memory_dir(&env),
+            env: self.gateway_env_get(),
+            engine_factory: Arc::new(move |session_id: &str| {
+                let factory = cell
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .ok_or_else(|| "engine factory belum siap".to_string())?;
+                factory(session_id)
+            }),
+            llm: Some(llm_arc.clone()),
+        });
+        let handle = tokio::runtime::Handle::try_current()
+            .map_err(|_| "build_engine butuh runtime tokio aktif".to_string())?;
+        let _scheduler = emora_gateway::register_gateway_tools(
+            &mut registry,
+            self.gateway_hub.clone(),
+            deps,
+            handle.clone(),
+        );
+        let registry = Arc::new(registry);
+        let definitions = tool_definitions(&registry);
+        let hooks = emora_extensions::build_hooks_with_llm(&self.ext, llm_arc.clone());
+        let failover = failover_llms_from_env(&env, definitions);
+        let llm_out = llm_arc.clone();
+        let registry_out = registry.clone();
+        let root = self.root.clone();
+        let memory_dir = self.memory_dir(&env);
+        let env_owned = env.clone();
+        let hub = self.gateway_hub.clone();
+        let factory: EngineFactory = Arc::new(move |session_id: &str| {
+            let mut cfg = ChatConfig::from_env(root.clone(), &env_owned);
+            cfg.memory_dir = memory_dir.clone();
+            let mut tool_ctx = ToolContext::new(root.clone());
+            tool_ctx.session_id = session_id.to_string();
+            tool_ctx.file_sender = Some(hub.file_sender_callback(handle.clone()));
+            Ok(
+                ChatEngine::new(cfg, llm_arc.clone(), registry.clone(), tool_ctx)
+                    .with_hooks(hooks.clone())
+                    .with_failover(failover.clone()),
+            )
+        });
+        *factory_cell.lock().unwrap() = Some(factory.clone());
+        let engine = factory(&self.state.session_id)?;
         self.engine = Some(Arc::new(engine));
+        self.llm = Some(llm_out);
+        self.registry = Some(registry_out);
+        self.gateway_factory = Some(factory);
         let meta = get_provider_meta(&env, None);
         self.state.provider_label = meta.label;
         self.state.model = env.get("MODEL_NAME").unwrap_or("default").to_string();
         Ok(())
+    }
+
+    fn invalidate_engine(&mut self) {
+        self.engine = None;
+        self.llm = None;
+        self.registry = None;
+        self.gateway_factory = None;
+    }
+
+    fn current_registry(&self) -> Arc<ToolRegistry> {
+        self.registry
+            .clone()
+            .unwrap_or_else(|| Arc::new(emora_extensions::build_registry(&self.ext)))
     }
 
     fn apply_config(&mut self, pairs: &[(String, String)]) {
@@ -195,8 +277,11 @@ impl TuiApp {
     }
 
     fn llm_arc(&self) -> Result<Arc<dyn emora_engine::ChatLlm>, String> {
+        if let Some(llm) = &self.llm {
+            return Ok(llm.clone());
+        }
         let env = self.env();
-        let registry = emora_extensions::build_registry(&self.ext);
+        let registry = self.current_registry();
         let definitions = tool_definitions(&registry);
         let llm = create_llm(&env, definitions, None, &CreateOptions::default())
             .map_err(|e| e.message)?;
@@ -207,10 +292,6 @@ impl TuiApp {
         let Some(cmd) = parse_slash(raw) else {
             return false;
         };
-        if let Some(notice) = stub_notice(&cmd.name) {
-            self.state.notice(notice);
-            return true;
-        }
         match cmd.name.as_str() {
             "help" => self.state.notice(HELP_TEXT),
             "clear" => {
@@ -334,7 +415,7 @@ impl TuiApp {
                         .retain(|(k, _)| k != "MODEL_FAILOVER");
                     self.env_extra
                         .push(("MODEL_FAILOVER".into(), list.clone()));
-                    self.engine = None;
+                    self.invalidate_engine();
                     self.state.notice(format!(
                         "✓ MODEL_FAILOVER={list} (sesi ini saja, tidak disimpan)"
                     ));
@@ -360,7 +441,7 @@ impl TuiApp {
                     } else {
                         cfg_errors.join("; ")
                     },
-                    emora_extensions::build_registry(&self.ext).names().join(", "),
+                    self.current_registry().names().join(", "),
                     self.state.session_id,
                 ));
             }
@@ -369,7 +450,7 @@ impl TuiApp {
             ),
             "toolset" => self.toolset_slash(&cmd.args),
             "undo" | "redo" => {
-                let registry = emora_extensions::build_registry(&self.ext);
+                let registry = self.current_registry();
                 let mut tool_ctx = ToolContext::new(self.root.clone());
                 tool_ctx.session_id = self.state.session_id.clone();
                 let out = registry.execute(&tool_ctx, &cmd.name, &serde_json::json!({}));
@@ -393,7 +474,7 @@ impl TuiApp {
                 } else {
                     match self.llm_arc() {
                         Ok(llm) => {
-                            let registry = Arc::new(emora_extensions::build_registry(&self.ext));
+                            let registry = self.current_registry();
                             let mut tool_ctx = ToolContext::new(self.root.clone());
                             tool_ctx.session_id = self.state.session_id.clone();
                             let task = cmd.arg_str.clone();
@@ -413,7 +494,7 @@ impl TuiApp {
                 } else {
                     match self.llm_arc() {
                         Ok(llm) => {
-                            let registry = Arc::new(emora_extensions::build_registry(&self.ext));
+                            let registry = self.current_registry();
                             let mut tool_ctx = ToolContext::new(self.root.clone());
                             tool_ctx.session_id = self.state.session_id.clone();
                             let (role, prompt) = if cmd.name == "btw" {
@@ -449,7 +530,18 @@ impl TuiApp {
                     }
                 }
             }
+            "gateway" => self.gateway_slash(&cmd.args).await,
+            "bot" => self.bot_slash(&cmd).await,
             "refresh" | "restart" => {
+                // Gateway milik proses ini harus berhenti sebelum proses
+                // pengganti spawn, supaya lock tidak menahan start berikutnya.
+                if let Some(manager) = self.gateway_manager.take() {
+                    manager.stop_all().await;
+                }
+                if self.gateway_lock_held {
+                    daemon::release_tui_lock(&self.root);
+                    self.gateway_lock_held = false;
+                }
                 // Spawn ulang binary ini resume sesi, lalu keluar.
                 if let Ok(exe) = std::env::current_exe() {
                     let _ = std::process::Command::new(exe)
@@ -502,6 +594,232 @@ impl TuiApp {
             }
         }
         true
+    }
+
+    async fn ensure_gateway_manager(&mut self) -> Result<Arc<Manager>, String> {
+        if let Some(manager) = &self.gateway_manager {
+            if !manager.running_platforms().is_empty() {
+                return Ok(manager.clone());
+            }
+            // Manager lama tanpa channel aktif dibuang supaya perubahan
+            // model/plugin/toolset ikut terbawa saat start berikutnya.
+            let manager = self.gateway_manager.take().unwrap();
+            manager.stop_all().await;
+        }
+        if self.gateway_factory.is_none() || self.llm.is_none() {
+            self.build_engine()?;
+        }
+        let env = self.env();
+        let deps = Arc::new(GatewayDeps {
+            root: self.root.clone(),
+            memory_dir: self.memory_dir(&env),
+            env: self.gateway_env_get(),
+            engine_factory: self
+                .gateway_factory
+                .clone()
+                .ok_or_else(|| "engine factory belum siap".to_string())?,
+            llm: self.llm.clone(),
+        });
+        let manager = Manager::new(deps, self.gateway_hub.clone());
+        self.gateway_manager = Some(manager.clone());
+        Ok(manager)
+    }
+
+    async fn gateway_slash(&mut self, args: &[String]) {
+        let sub = args
+            .first()
+            .map(|s| s.to_lowercase())
+            .unwrap_or_else(|| "status".to_string());
+        match sub.as_str() {
+            "start" | "stop" => {
+                let Some(platform) = args.get(1).map(|s| s.to_lowercase()) else {
+                    self.state
+                        .error(format!("Sebutkan platform. Contoh: /gateway {sub} telegram"));
+                    return;
+                };
+                if sub == "start" {
+                    if daemon::is_running(&self.root) {
+                        self.state.error(
+                            "Ada daemon gateway terpisah yang lagi jalan ('emora gateway run'). Stop itu dulu supaya gak dobel-poll.",
+                        );
+                        return;
+                    }
+                    if !self.gateway_lock_held {
+                        if !daemon::try_acquire_tui_lock(&self.root) {
+                            self.state.error(
+                                "Gateway sudah dijalankan proses TUI lain. Stop gateway di sana dulu supaya gak dobel-poll.",
+                            );
+                            return;
+                        }
+                        self.gateway_lock_held = true;
+                    }
+                    let manager = match self.ensure_gateway_manager().await {
+                        Ok(manager) => manager,
+                        Err(e) => {
+                            if self.gateway_lock_held {
+                                daemon::release_tui_lock(&self.root);
+                                self.gateway_lock_held = false;
+                            }
+                            self.state.error(e);
+                            return;
+                        }
+                    };
+                    match manager.start(&platform).await {
+                        Ok(()) => self
+                            .state
+                            .notice(format!("Gateway '{platform}' dijalankan.")),
+                        Err(e) => {
+                            if manager.running_platforms().is_empty() && self.gateway_lock_held {
+                                daemon::release_tui_lock(&self.root);
+                                self.gateway_lock_held = false;
+                            }
+                            self.state.error(e);
+                        }
+                    }
+                } else {
+                    let Some(manager) = self.gateway_manager.clone() else {
+                        self.state
+                            .error(format!("Gateway '{platform}' tidak sedang berjalan."));
+                        return;
+                    };
+                    match manager.stop(&platform).await {
+                        Ok(()) => {
+                            if manager.running_platforms().is_empty() && self.gateway_lock_held {
+                                daemon::release_tui_lock(&self.root);
+                                self.gateway_lock_held = false;
+                            }
+                            self.state
+                                .notice(format!("Gateway '{platform}' dihentikan."));
+                        }
+                        Err(e) => self.state.error(e),
+                    }
+                }
+            }
+            "status" => {
+                let (daemon_running, daemon_pid) = daemon::daemon_status(&self.root);
+                let mut lines = vec![format!(
+                    "Gateway daemon: {}",
+                    if daemon_running {
+                        format!("berjalan (PID {})", daemon_pid.unwrap_or(0))
+                    } else {
+                        "tidak berjalan".to_string()
+                    }
+                )];
+                let statuses: Vec<(String, bool, String)> =
+                    if let Some(manager) = &self.gateway_manager {
+                        manager.status()
+                    } else {
+                        let get = self.gateway_env_get();
+                        let cfg = emora_gateway::config::load(&self.root, &|k| get(k));
+                        cfg.platforms
+                            .iter()
+                            .map(|(name, platform)| {
+                                (
+                                    name.clone(),
+                                    false,
+                                    if platform.enabled {
+                                        "belum dijalankan".to_string()
+                                    } else {
+                                        "nonaktif".to_string()
+                                    },
+                                )
+                            })
+                            .collect()
+                    };
+                if statuses.is_empty() {
+                    lines.push(
+                        "Belum ada platform terkonfigurasi — jalankan 'emora gateway setup'."
+                            .to_string(),
+                    );
+                } else {
+                    for (name, running, info) in statuses {
+                        lines.push(format!(
+                            "• {name}: {}{info}",
+                            if running { "berjalan — " } else { "" }
+                        ));
+                    }
+                }
+                lines.push("Pakai: /gateway start <platform> | /gateway stop <platform>".into());
+                self.state.notice(lines.join("\n"));
+            }
+            other => self.state.error(format!(
+                "Subcommand /gateway tidak dikenal: {other}. Pilihan: status, start <platform>, stop <platform>"
+            )),
+        }
+    }
+
+    async fn bot_slash(&mut self, cmd: &crate::slash::SlashCommand) {
+        let sub = cmd
+            .args
+            .first()
+            .map(|s| s.to_lowercase())
+            .unwrap_or_else(|| "list".to_string());
+        let registry = BotRegistry::new(&self.root);
+        match sub.as_str() {
+            "list" => {
+                let mut msg = "🤖 **DAFTAR BOT PERUSAHAAN & PECAHAN AGENT:**\n\n".to_string();
+                for bot in registry.list_bots() {
+                    msg += &format!("• **{}** (`{}`) — {}\n", bot.name, bot.id, bot.role);
+                }
+                let groups = registry.list_groups();
+                if !groups.is_empty() {
+                    msg += "\n🏢 **DEPARTEMEN / GRUP BOT:**\n";
+                    for group in groups {
+                        msg += &format!(
+                            "• **{}** (Leader: `{}`)\n",
+                            group.name,
+                            group.leader_bot_id.as_deref().unwrap_or("-")
+                        );
+                    }
+                }
+                self.state.notice(msg);
+            }
+            "run" | "delegate" => {
+                let Some(bot_id) = cmd.args.get(1).cloned() else {
+                    self.state
+                        .notice("Gunakan: /bot run <bot_id> <deskripsi_tugas>");
+                    return;
+                };
+                let task = cmd
+                    .args
+                    .iter()
+                    .skip(2)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if task.trim().is_empty() {
+                    self.state
+                        .notice("Gunakan: /bot run <bot_id> <deskripsi_tugas>");
+                    return;
+                }
+                if self.llm.is_none() {
+                    if let Err(e) = self.build_engine() {
+                        self.state.error(format!("Bot Error: {e}"));
+                        return;
+                    }
+                }
+                let llm = self.llm.clone();
+                let root = self.root.clone();
+                self.state
+                    .notice(format!("🤖 Delegasi ke {bot_id} jalan di background…"));
+                self.spawn_background(async move {
+                    let registry = BotRegistry::new(&root);
+                    emora_gateway::bot_mesh_action(
+                        &registry,
+                        llm,
+                        &serde_json::json!({
+                            "action": "delegate_task",
+                            "bot_id": bot_id,
+                            "task": task,
+                        }),
+                    )
+                    .await
+                });
+            }
+            _ => self
+                .state
+                .notice("Pakai: /bot list | /bot run <bot_id> <tugas>"),
+        }
     }
 
     fn skills_slash(&mut self, args: &[String]) {
@@ -597,7 +915,7 @@ impl TuiApp {
                 match result {
                     Ok(()) => {
                         self.ext.bump_catalog();
-                        self.engine = None;
+                        self.invalidate_engine();
                         self.state.notice(format!(
                             "✓ \"{name}\" {}.",
                             if enabled { "diaktifkan" } else { "dinonaktifkan" }
@@ -614,7 +932,7 @@ impl TuiApp {
                     emora_extensions::plugin::sidecar_stop(&self.root, &info.id);
                 }
                 self.ext.bump_catalog();
-                self.engine = None;
+                self.invalidate_engine();
                 self.state
                     .notice("✓ Plugin di-reload (sidecar direstart, registry dibangun ulang).");
             }
@@ -1029,7 +1347,7 @@ impl TuiApp {
                 };
                 match emora_core::toolset::set_groups(&self.root, &next) {
                     Ok(_) => {
-                        self.engine = None;
+                        self.invalidate_engine();
                         self.state.notice(format!(
                             "✓ Grup {group} {} — tool live tanpa restart.",
                             if action == "on" {
@@ -1044,8 +1362,9 @@ impl TuiApp {
             }
             Some(preset) => match emora_core::toolset::apply_preset(&self.root, preset) {
                 Ok(groups) => {
-                    self.engine = None;
-                    let count = emora_extensions::build_registry(&self.ext).names().len();
+                    self.invalidate_engine();
+                    // +3 tool gateway yang didaftarkan saat build_engine.
+                    let count = emora_extensions::build_registry(&self.ext).names().len() + 3;
                     self.state.notice(format!(
                         "✓ Preset \"{preset}\" aktif — {count} tool live (tanpa restart). Grup: {}",
                         groups.join(", ")
@@ -1221,7 +1540,7 @@ impl TuiApp {
             );
         }
         self.apply_config(&pairs);
-        self.engine = None;
+        self.invalidate_engine();
         let _ = self.build_engine();
         self.state.view = View::Chat;
         self.state
@@ -1269,7 +1588,7 @@ impl TuiApp {
                 let agent_mode_set = Config::load(&self.root).get_raw("AGENT_MODE").is_some();
                 let pairs = wizard.config_pairs(agent_mode_set);
                 self.apply_config(&pairs);
-                self.engine = None;
+                self.invalidate_engine();
                 let _ = self.build_engine();
                 self.state.view = View::Chat;
                 self.state.notice(format!(
@@ -1548,6 +1867,12 @@ pub async fn run_tui(root: &Path, resume_session: Option<String>) -> ExitCode {
         env_extra: Vec::new(),
         state,
         engine: None,
+        llm: None,
+        registry: None,
+        gateway_hub: Hub::new(),
+        gateway_factory: None,
+        gateway_manager: None,
+        gateway_lock_held: false,
         cancel: None,
         events_tx: tx,
         approval_reply: None,
@@ -1668,6 +1993,14 @@ pub async fn run_tui(root: &Path, resume_session: Option<String>) -> ExitCode {
     disable_raw_mode().ok();
     let _ = terminal.backend_mut().execute(LeaveAlternateScreen);
     let _ = terminal.show_cursor();
+
+    if let Some(manager) = app.gateway_manager.take() {
+        manager.stop_all().await;
+    }
+    if app.gateway_lock_held {
+        daemon::release_tui_lock(root);
+        app.gateway_lock_held = false;
+    }
 
     // Auto-record records vault (intended JS, dulu mati karena bug import).
     if app.state.had_conversation && emora_extensions::records::is_initialized(root) {

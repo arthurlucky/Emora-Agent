@@ -2,8 +2,8 @@
 //!
 //! HIGH hard-blocked, MEDIUM refused unless `confirm_risky: true`,
 //! LOW runs. SSH backends from `.emora/backends.json` supported.
-//! `sendFile` interception is parsed/validated but delivery needs the
-//! gateway (Fase 7), so it reports that instead of silently failing.
+//! `sendFile` interception routes through the gateway `file_sender`
+//! callback in ToolContext (Fase 7); without a gateway it reports that.
 //!
 //! This is an application-level filter, NOT a sandbox (same as JS).
 
@@ -184,11 +184,12 @@ impl Tool for Bash {
         let backend = arg_str(args, "backend").unwrap_or("local");
         let confirm_risky = arg_bool(args, "confirm_risky", false);
 
-        // [INTERCEPTOR] sendFile (Telegram/WhatsApp) — gateway belum diport.
+        // [INTERCEPTOR] sendFile (Telegram/WhatsApp) — dikirim via
+        // callback gateway di ToolContext (Fase 7).
         if command.trim_start().starts_with("sendFile") {
-            if session_id.is_none() {
+            let Some(session_id) = session_id else {
                 return "❌ Gagal: parameter session_id WAJIB diisi untuk sendFile.".to_string();
-            }
+            };
             let path_re = Regex::new(r#"--pathfile=(?:"([^"]+)"|'([^']+)'|(\S+))"#).unwrap();
             let Some(caps) = path_re.captures(command) else {
                 return "❌ Format salah. Gunakan: sendFile --pathfile=\"./namafile.txt\" --text=\"Caption\"".to_string();
@@ -199,12 +200,20 @@ impl Tool for Bash {
                 .or_else(|| caps.get(3))
                 .map(|m| m.as_str())
                 .unwrap_or("");
-            match ctx.resolve_workspace_path(raw_path) {
-                Ok(p) if p.exists() => {
-                    return "❌ sendFile belum tersedia di versi Rust (gateway diport di Fase 7). File ditemukan, tapi pengiriman ke Telegram/WhatsApp masih lewat Node.js.".to_string();
-                }
-                _ => return format!("❌ File tidak ditemukan: '{raw_path}'"),
-            }
+            let text_re = Regex::new(r#"--text=(?:"([^"]*)"|'([^']*)'|(\S+))"#).unwrap();
+            let caption = text_re.captures(command).and_then(|c| {
+                c.get(1)
+                    .or_else(|| c.get(2))
+                    .or_else(|| c.get(3))
+                    .map(|m| m.as_str().to_string())
+            });
+            return match ctx.resolve_workspace_path(raw_path) {
+                Ok(p) if p.exists() => match &ctx.file_sender {
+                    Some(send) => send(session_id, &p, caption.as_deref()),
+                    None => "❌ Gateway tidak aktif. File tidak bisa dikirim. Jalankan 'emora gateway start' terlebih dahulu.".to_string(),
+                },
+                _ => format!("❌ File tidak ditemukan: '{raw_path}'"),
+            };
         }
 
         let risk = classify_risk(command);

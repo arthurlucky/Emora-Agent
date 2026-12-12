@@ -102,20 +102,99 @@ impl AppContext {
     /// Bangun engine siap chat: create_llm + tools + failover dari env.
     /// Error provider diteruskan apa adanya (pesan JS-ish dari Fase 3).
     pub fn build_engine(&self, env: &Env, session_id: &str) -> Result<ChatEngine, String> {
+        let hub = emora_gateway::Hub::new();
+        let (factory, _llm) = self.engine_factory(env, hub)?;
+        factory(session_id)
+    }
+
+    /// Factory engine bersama gateway/CLI: registry + LLM + hooks dibangun
+    /// sekali, engine per sesi murah. Tool gateway (group_manager,
+    /// scheduler, bot_mesh) terdaftar dan bash sendFile terhubung ke hub.
+    pub fn engine_factory(
+        &self,
+        env: &Env,
+        hub: Arc<emora_gateway::Hub>,
+    ) -> Result<(emora_gateway::EngineFactory, Arc<dyn emora_engine::ChatLlm>), String> {
         let ext = self.extensions(env);
-        let registry = Arc::new(emora_extensions::build_registry(&ext));
+        let mut registry = emora_extensions::build_registry(&ext);
         let definitions = Self::tool_definitions(&registry);
-        let llm = create_llm(env, definitions.clone(), None, &CreateOptions::default())
-            .map_err(|e| e.message)?;
-        let mut cfg = ChatConfig::from_env(self.root.clone(), env);
-        cfg.memory_dir = self.memory_dir(env);
-        let mut tool_ctx = ToolContext::new(self.root.clone());
-        tool_ctx.session_id = session_id.to_string();
+        let llm =
+            create_llm(env, definitions, None, &CreateOptions::default()).map_err(|e| e.message)?;
         let llm_arc: Arc<dyn emora_engine::ChatLlm> = Arc::new(llm);
-        let engine = ChatEngine::new(cfg, llm_arc.clone(), registry, tool_ctx)
-            .with_hooks(emora_extensions::build_hooks_with_llm(&ext, llm_arc))
-            .with_failover(failover_llms_from_env(env, definitions));
-        Ok(engine)
+
+        // Deps gateway dengan factory sel yang diisi belakangan (tool
+        // scheduler butuh deps, factory butuh registry final).
+        let factory_cell: Arc<std::sync::Mutex<Option<emora_gateway::EngineFactory>>> =
+            Arc::new(std::sync::Mutex::new(None));
+        let cell = factory_cell.clone();
+        let env_snapshot = env.clone();
+        let deps = Arc::new(emora_gateway::GatewayDeps {
+            root: self.root.clone(),
+            memory_dir: self.memory_dir(env),
+            env: Arc::new(move |key: &str| {
+                env_snapshot
+                    .get(key)
+                    .map(str::to_string)
+                    .or_else(|| std::env::var(key).ok())
+            }),
+            engine_factory: Arc::new(move |session_id: &str| {
+                let factory = cell
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .ok_or_else(|| "engine factory belum siap".to_string())?;
+                factory(session_id)
+            }),
+            llm: Some(llm_arc.clone()),
+        });
+        let handle = tokio::runtime::Handle::try_current()
+            .map_err(|_| "engine_factory butuh runtime tokio aktif".to_string())?;
+        let _scheduler =
+            emora_gateway::register_gateway_tools(&mut registry, hub.clone(), deps, handle.clone());
+        let registry = Arc::new(registry);
+        let definitions = Self::tool_definitions(&registry);
+        let hooks = emora_extensions::build_hooks_with_llm(&ext, llm_arc.clone());
+        let failover = failover_llms_from_env(env, definitions);
+        let llm_out = llm_arc.clone();
+        let root = self.root.clone();
+        let memory_dir = self.memory_dir(env);
+        let env_owned = env.clone();
+        let factory: emora_gateway::EngineFactory = Arc::new(move |session_id: &str| {
+            let mut cfg = ChatConfig::from_env(root.clone(), &env_owned);
+            cfg.memory_dir = memory_dir.clone();
+            let mut tool_ctx = ToolContext::new(root.clone());
+            tool_ctx.session_id = session_id.to_string();
+            tool_ctx.file_sender = Some(hub.file_sender_callback(handle.clone()));
+            Ok(
+                ChatEngine::new(cfg, llm_arc.clone(), registry.clone(), tool_ctx)
+                    .with_hooks(hooks.clone())
+                    .with_failover(failover.clone()),
+            )
+        });
+        *factory_cell.lock().unwrap() = Some(factory.clone());
+        Ok((factory, llm_out))
+    }
+
+    /// Deps gateway siap pakai untuk Manager (hub + factory + env).
+    pub fn gateway_deps(
+        &self,
+        hub: Arc<emora_gateway::Hub>,
+    ) -> Result<Arc<emora_gateway::GatewayDeps>, String> {
+        let env = self.env_snapshot(&[]);
+        let (factory, llm) = self.engine_factory(&env, hub)?;
+        let env_snapshot = env.clone();
+        Ok(Arc::new(emora_gateway::GatewayDeps {
+            root: self.root.clone(),
+            memory_dir: self.memory_dir(&env),
+            env: Arc::new(move |key: &str| {
+                env_snapshot
+                    .get(key)
+                    .map(str::to_string)
+                    .or_else(|| std::env::var(key).ok())
+            }),
+            engine_factory: factory,
+            llm: Some(llm),
+        }))
     }
 
     pub fn provider_model(&self, env: &Env) -> (String, String) {
